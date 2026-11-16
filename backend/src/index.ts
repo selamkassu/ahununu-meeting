@@ -7,14 +7,14 @@ import { validateEnv } from "./utils/env";
 
 validateEnv();
 
-import authRoutes from "./routes/auth.routes";
-import departmentsRoutes from "./routes/departments.routes";
-import usersRoutes from "./routes/users.routes";
-import rolesRoutes from "./routes/roles.routes";
-import meetingsRoutes from "./routes/meetings.routes";
-import actionItemsRoutes from "./routes/actionItems.routes";
-import dashboardRoutes from "./routes/dashboard.routes";
-import notificationsRoutes from "./routes/notifications.routes";
+import authRoutes from "./modules/auth/auth.routes";
+import departmentsRoutes from "./modules/departments/departments.routes";
+import usersRoutes from "./modules/users/users.routes";
+import rolesRoutes from "./modules/roles/roles.routes";
+import meetingsRoutes from "./modules/meeting/meetings.routes";
+import actionItemsRoutes from "./modules/actionItems/actionItems.routes";
+import dashboardRoutes from "./modules/dashboard/dashboard.routes";
+import notificationsRoutes from "./modules/notifications/notifications.routes";
 import { ensureAdminWorkflowInfrastructure } from "./lib/adminNotifications";
 
 ensureAdminWorkflowInfrastructure().catch(console.error);
@@ -96,4 +96,4 @@ process.on("unhandledRejection", (reason, promise) => {
 process.on("uncaughtException", (error) => {
   console.error("Uncaught Exception:", error);
 });
- 
+
