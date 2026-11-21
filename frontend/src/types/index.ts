@@ -229,6 +229,7 @@ export const USER_STATUS_LABELS: Record<UserStatus, string> = {
 export type MeetingStatus =
   | "SCHEDULED"
   | "IN_PROGRESS"
+  | "POSTPONED"
   | "PENDING_SIGNATURES"
   | "READY_FOR_APPROVAL"
   | "APPROVED"
@@ -388,6 +389,7 @@ export interface MeetingListItem {
   onlineLink?: string | null;
   priority: Priority;
   status: MeetingStatus;
+  postponementReason?: string | null;
   organizer: UserLite;
   participants?: { status?: string; rejectionReason?: string | null; user: UserLite }[];
   approvedById?: string | null;

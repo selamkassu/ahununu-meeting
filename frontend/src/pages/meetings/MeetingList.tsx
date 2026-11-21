@@ -43,6 +43,7 @@ const STATUS_FILTERS = [
   { value: "", label: "All Sessions" },
   { value: "SCHEDULED", label: "Scheduled" },
   { value: "IN_PROGRESS", label: "In Progress" },
+  { value: "POSTPONED", label: "Postponed" },
   { value: "PENDING_SIGNATURES", label: "Pending Signatures" },
   { value: "READY_FOR_APPROVAL", label: "Ready for Approval" },
   { value: "APPROVED", label: "Approved" },
@@ -480,6 +481,17 @@ export default function MeetingList() {
                                       ))}
                                   </div>
                                 )}
+
+                              {/* Postponement Callout */}
+                              {m.status === "POSTPONED" && (
+                                <div className="flex items-center gap-2 rounded-lg bg-amber-50/90 border border-amber-200 px-2.5 py-1 text-xs text-amber-900">
+                                  <Clock size={13} className="text-amber-600 shrink-0" />
+                                  <span className="font-semibold shrink-0">Postponed:</span>
+                                  <span className="truncate text-amber-800">
+                                    {m.postponementReason || "New date and time will be shared once confirmed"}
+                                  </span>
+                                </div>
+                              )}
 
                               {/* Administrative Override Callout */}
                               {m.forceApproved && (

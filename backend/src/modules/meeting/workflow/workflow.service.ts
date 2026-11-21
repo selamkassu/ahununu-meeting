@@ -92,7 +92,7 @@ export async function requestSignatures(id: string, req: AuthedRequest) {
   }
 
   if (meeting.status === "APPROVED") throw new HttpError(400, "Meeting is already approved.");
-  if (meeting.status === "CANCELLED") throw new HttpError(400, "Cannot request signatures for a cancelled meeting.");
+  if (meeting.status === "CANCELLED" || meeting.status === "POSTPONED") throw new HttpError(400, `Cannot request signatures for a ${meeting.status.toLowerCase()} meeting.`);
 
   const prereqCheck = await validateMeetingApprovalPrerequisites(id);
   if (!prereqCheck.valid) {
@@ -146,7 +146,7 @@ export async function submitParticipantSignature(
   });
   if (!meeting) throw new HttpError(404, "Meeting not found.");
   if (meeting.status === "APPROVED") throw new HttpError(400, "Meeting is already approved.");
-  if (meeting.status === "CANCELLED") throw new HttpError(400, "Cannot sign a cancelled meeting.");
+  if (meeting.status === "CANCELLED" || meeting.status === "POSTPONED") throw new HttpError(400, `Cannot sign a ${meeting.status.toLowerCase()} meeting.`);
 
   if (meeting.status !== "PENDING_SIGNATURES") {
     if (["SCHEDULED", "IN_PROGRESS", "COMPLETED", "DRAFT"].includes(meeting.status)) {
@@ -261,7 +261,7 @@ export async function approveMeeting(
   }
 
   if (meeting.status === "APPROVED") throw new HttpError(400, "Meeting is already approved.");
-  if (meeting.status === "CANCELLED") throw new HttpError(400, "Cannot approve a cancelled meeting.");
+  if (meeting.status === "CANCELLED" || meeting.status === "POSTPONED") throw new HttpError(400, `Cannot approve a ${meeting.status.toLowerCase()} meeting.`);
 
   const prereqCheck = await validateMeetingApprovalPrerequisites(id);
   if (!prereqCheck.valid) {

@@ -8,6 +8,7 @@ import {
   getEmailProviderStatus,
   sendMeetingInvitationEmail,
   sendMeetingCancellationEmail,
+  sendMeetingPostponedEmail,
   sendActionItemAssignedEmail,
 } from "../utils/email";
 
@@ -77,7 +78,7 @@ async function runTests() {
   await sleep(1500);
 
   // ── 3. Action Item Assignment (Task Assignment) ───────
-  console.log("▶ [3/3] Action Item Assignment: Sending strictly to assignee...");
+  console.log("▶ [3/4] Action Item Assignment: Sending strictly to assignee...");
   await sendActionItemAssignedEmail({
     assignees: [
       { email: DEMO_EMAIL, name: DEMO_NAME },
@@ -92,6 +93,25 @@ async function runTests() {
     description:    "Compile all department expenditure reports, audit logistics operational costs, and produce the slide deck for executive board review.",
   });
   console.log("   ✅ Sent (Task assignment with responsibilities & due date delivered strictly to assignee)\n");
+  await sleep(1500);
+
+  // ── 4. Meeting Postponed Notification ─────────────────
+  console.log("▶ [4/4] Meeting Postponed: Sending postponement notice to participants and organizer...");
+  await sendMeetingPostponedEmail({
+    recipients: [
+      { email: DEMO_EMAIL, name: DEMO_NAME },
+    ],
+    meetingTitle:       "Q4 Strategic Review & Planning",
+    meetingDate:        "Monday, October 6, 2026",
+    startTime:          "09:00",
+    endTime:            "10:30",
+    location:           "Conference Room A, HQ",
+    onlineLink:         "https://meet.google.com/abc-defg-hij",
+    postponementReason: "Executive leadership summoned to emergency logistics operations briefing.",
+    postponedByName:    "Abebe Girma",
+    meetingId:          MEETING_ID,
+  });
+  console.log("   ✅ Sent (Postponement notice delivered with original schedule, reason, and closing note)\n");
 
   console.log("====================================================");
   console.log("  Workflow Email Test Completed!");

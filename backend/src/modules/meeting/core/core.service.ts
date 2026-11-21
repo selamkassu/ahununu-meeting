@@ -6,6 +6,7 @@ import { getNextCode } from "../../../utils/codes";
 import {
   sendMeetingInvitationEmail,
   sendMeetingCancellationEmail,
+  sendMeetingPostponedEmail,
 } from "../../../utils/email";
 import { logAuditEvent } from "../../../utils/audit";
 import { HttpError, parseTimeString } from "../shared/meeting.types";
@@ -680,6 +681,87 @@ export async function updateMeeting(id: string, data: any, req: AuthedRequest) {
       cancelledByName: cancelledByUser?.name || "Administrator",
       meetingId: meeting.id,
     }).catch((err) => console.error("[Meeting Cancel] Email error:", err));
+  }
+
+  if (existing.status !== "POSTPONED" && status === "POSTPONED") {
+    try {
+      const userIdsToNotify = new Set<string>();
+      if (meeting.participants && Array.isArray(meeting.participants)) {
+        for (const p of meeting.participants) {
+          if (p.userId) userIdsToNotify.add(p.userId);
+        }
+      }
+      if (meeting.organizerId) {
+        userIdsToNotify.add(meeting.organizerId);
+      }
+
+      const meetingDate = new Date(meeting.date).toLocaleDateString("en-US", {
+        weekday: "short",
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      });
+      const timeRange =
+        meeting.startTime && meeting.endTime
+          ? ` from ${meeting.startTime} to ${meeting.endTime}`
+          : "";
+
+      const reasonSuffix = meeting.postponementReason ? ` Reason: ${meeting.postponementReason}` : "";
+
+      const notifications = Array.from(userIdsToNotify).map((userId) => ({
+        userId,
+        meetingId: meeting.id,
+        type: "MEETING_POSTPONED",
+        title: "Meeting Postponed",
+        message: `The meeting "${meeting.title}" (${meeting.code}) scheduled for ${meetingDate}${timeRange} has been postponed.${reasonSuffix}`,
+        link: `/meetings/${meeting.id}`,
+        isRead: false,
+      }));
+
+      if (notifications.length > 0) {
+        await prisma.notification.createMany({ data: notifications });
+      }
+    } catch (notifErr) {
+      console.error("Failed to generate postponement notifications:", notifErr);
+    }
+
+    try {
+      const postponedByUser = await prisma.user.findUnique({
+        where: { id: req.user!.userId },
+        select: { name: true, email: true },
+      });
+      const allRecipientIds = new Set<string>();
+      if (meeting.organizerId) allRecipientIds.add(meeting.organizerId);
+      if (meeting.participants && Array.isArray(meeting.participants)) {
+        for (const p of meeting.participants) {
+          if (p.userId) allRecipientIds.add(p.userId);
+        }
+      }
+      const postponeRecipients = await prisma.user.findMany({
+        where: { id: { in: Array.from(allRecipientIds) } },
+        select: { name: true, email: true },
+      });
+      const postponeDateStr = new Date(meeting.date).toLocaleDateString("en-US", {
+        weekday: "long", year: "numeric", month: "long", day: "numeric",
+      });
+
+      sendMeetingPostponedEmail({
+        recipients: postponeRecipients
+          .filter((u) => !!u.email)
+          .map((u) => ({ email: u.email!, name: u.name || "" })),
+        meetingTitle: meeting.title,
+        meetingDate: postponeDateStr,
+        startTime: meeting.startTime,
+        endTime: meeting.endTime,
+        location: meeting.location,
+        onlineLink: meeting.onlineLink,
+        postponementReason: meeting.postponementReason,
+        postponedByName: postponedByUser?.name || "Meeting Organizer",
+        meetingId: meeting.id,
+      }).catch((err) => console.error("[Meeting Postpone] Email error:", err));
+    } catch (emailErr) {
+      console.error("Failed to initiate postponement emails:", emailErr);
+    }
   }
 
   if (status === "PENDING_SIGNATURES") {

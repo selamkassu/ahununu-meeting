@@ -35,6 +35,7 @@ import { Card, CardHeader } from "../components/ui/Primitives";
 const STATUS_COLORS: Record<string, string> = {
   PENDING: "#E0932B",
   IN_PROGRESS: "#AED580",
+  POSTPONED: "#D97706",
   COMPLETED: "#0B7A6B",
   CANCELLED: "#D64545",
 };

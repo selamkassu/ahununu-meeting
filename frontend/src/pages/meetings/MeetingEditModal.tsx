@@ -109,6 +109,7 @@ export default function MeetingEditModal({
   const [onlineLink, setOnlineLink] = useState(meeting.onlineLink || "");
   const [priority, setPriority] = useState<Priority>(meeting.priority || "MEDIUM");
   const [status, setStatus] = useState<MeetingStatus>(meeting.status || "SCHEDULED");
+  const [postponementReason, setPostponementReason] = useState((meeting as any).postponementReason || "");
   const [departmentId, setDepartmentId] = useState(
     (meeting as any).departmentId || meeting.department?.id || departments[0]?.id || ""
   );
@@ -227,6 +228,7 @@ export default function MeetingEditModal({
       onlineLink.trim() === (meeting.onlineLink || "").trim() &&
       priority === meeting.priority &&
       status === meeting.status &&
+      postponementReason.trim() === ((meeting as any).postponementReason || "").trim() &&
       departmentId === origDeptId
     );
   }, [
@@ -239,6 +241,7 @@ export default function MeetingEditModal({
     onlineLink,
     priority,
     status,
+    postponementReason,
     departmentId,
     participantIds,
     initialParticipantIds,
@@ -306,6 +309,10 @@ export default function MeetingEditModal({
           return;
         }
         payload.status = status;
+      }
+
+      if (status === "POSTPONED" || postponementReason.trim() !== ((meeting as any).postponementReason || "").trim()) {
+        payload.postponementReason = postponementReason.trim() || null;
       }
 
       const updated = await api.put<any>(`/meetings/${meeting.id}`, payload);
@@ -421,6 +428,7 @@ export default function MeetingEditModal({
               >
                 <option value="SCHEDULED">Scheduled</option>
                 <option value="IN_PROGRESS">In Progress (Active Session)</option>
+                <option value="POSTPONED">Postponed</option>
                 <option value="PENDING_SIGNATURES">Pending Signatures</option>
                 <option value="CANCELLED">Cancelled</option>
                 {locked && (
@@ -430,6 +438,24 @@ export default function MeetingEditModal({
                 )}
               </select>
             </Field>
+
+            {status === "POSTPONED" && (
+              <div className="sm:col-span-2">
+                <Field
+                  label="Postponement Reason (Optional)"
+                  hint="Explained to all participants in the email notification"
+                >
+                  <textarea
+                    rows={2}
+                    value={postponementReason}
+                    disabled={locked || submitting}
+                    onChange={(e) => setPostponementReason(e.target.value)}
+                    placeholder="e.g. Awaiting board clearance; rescheduled to accommodate key executive stakeholders..."
+                    className={`${inputClass} text-xs sm:text-sm`}
+                  />
+                </Field>
+              </div>
+            )}
           </div>
 
           {/* Date & Time Schedule Dossier */}

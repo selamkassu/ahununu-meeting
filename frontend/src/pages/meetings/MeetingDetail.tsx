@@ -4,6 +4,7 @@ import {
   MapPin,
   Video,
   CalendarDays,
+  CalendarClock,
   Clock,
   ArrowLeft,
   Plus,
@@ -163,6 +164,7 @@ function normalizeTab(rawTab?: string | null): TabKey {
 const MEETING_STATUSES: MeetingStatus[] = [
   "SCHEDULED",
   "IN_PROGRESS",
+  "POSTPONED",
   "PENDING_SIGNATURES",
   "READY_FOR_APPROVAL",
   "APPROVED",
@@ -175,6 +177,7 @@ const MEETING_STATUSES: MeetingStatus[] = [
 const STATUS_DROPDOWN_OPTIONS: MeetingStatus[] = [
   "SCHEDULED",
   "IN_PROGRESS",
+  "POSTPONED",
   "PENDING_SIGNATURES",
   "READY_FOR_APPROVAL",
   "COMPLETED",
@@ -193,6 +196,11 @@ const STATUS_CONFIG: Record<
   IN_PROGRESS: {
     bg: "bg-amber-50 text-amber-800",
     border: "border-amber-200 hover:border-amber-300",
+    dot: "bg-amber-500",
+  },
+  POSTPONED: {
+    bg: "bg-amber-50/90 text-amber-900",
+    border: "border-amber-300 hover:border-amber-400",
     dot: "bg-amber-500",
   },
   PENDING_SIGNATURES: {
@@ -329,14 +337,14 @@ export default function MeetingDetail() {
 
   const canApprove = !!(
     meeting &&
-    !["APPROVED", "CANCELLED"].includes(meeting.status) &&
+    !["APPROVED", "CANCELLED", "POSTPONED"].includes(meeting.status) &&
     (hasAdminOverride || hasPermission("meetings:approve"))
   );
 
   // Approval button is shown only when meeting is ready for approval, or if admin override during pre-signing/completed
   const canShowApproveButton = !!(
     meeting &&
-    !["APPROVED", "CANCELLED"].includes(meeting.status) &&
+    !["APPROVED", "CANCELLED", "POSTPONED"].includes(meeting.status) &&
     (
       meeting.status === "READY_FOR_APPROVAL"
         ? canApprove
@@ -349,6 +357,11 @@ export default function MeetingDetail() {
   const [isApprovalModalOpen, setIsApprovalModalOpen] = useState(false);
   const [isParticipantSignModalOpen, setIsParticipantSignModalOpen] = useState(false);
   const [requestingSignatures, setRequestingSignatures] = useState(false);
+
+  // Meeting Postpone State & Actions
+  const [isPostponeModalOpen, setIsPostponeModalOpen] = useState(false);
+  const [postponeReason, setPostponeReason] = useState("");
+  const [isSubmittingPostpone, setIsSubmittingPostpone] = useState(false);
 
   // Participant Invitation Response State & Actions
   const [isDeclineModalOpen, setIsDeclineModalOpen] = useState(false);
@@ -674,6 +687,34 @@ export default function MeetingDetail() {
     setIsApprovalModalOpen(true);
   };
 
+  const handleConfirmPostpone = async () => {
+    if (!id || !meeting || isSubmittingPostpone) return;
+    setIsSubmittingPostpone(true);
+    try {
+      const updated = await api.put<MeetingDetailType>(`/meetings/${id}`, {
+        status: "POSTPONED",
+        postponementReason: postponeReason.trim() || null,
+      });
+      setMeeting(updated);
+      setIsPostponeModalOpen(false);
+      setPageToast({
+        message: "Meeting has been postponed. Participants have been notified by email.",
+        type: "success",
+      });
+      try {
+        await refreshNotifications();
+      } catch { }
+    } catch (err: any) {
+      await alert({
+        title: "Postponement Error",
+        message: err.message || "Failed to postpone meeting.",
+        tone: "danger",
+      });
+    } finally {
+      setIsSubmittingPostpone(false);
+    }
+  };
+
   const updateStatus = async (status: MeetingStatus) => {
     if (!id || !meeting) return;
     if (isLocked && !hasAdminOverride) {
@@ -683,6 +724,11 @@ export default function MeetingDetail() {
           "This meeting is strictly read-only. It must be unlocked first by an administrator with ADMIN_OVERRIDE permission providing a reason before any status changes can be made.",
         tone: "warning",
       });
+      return;
+    }
+    if (status === "POSTPONED" && meeting.status !== "POSTPONED") {
+      setPostponeReason(meeting.postponementReason || "");
+      setIsPostponeModalOpen(true);
       return;
     }
     if (status === "CANCELLED" && meeting.status !== "CANCELLED") {
@@ -904,6 +950,35 @@ export default function MeetingDetail() {
                   </Button>
                 )}
 
+                {canManage && !isLocked && meeting.status !== "POSTPONED" && meeting.status !== "APPROVED" && meeting.status !== "CANCELLED" && (
+                  <Button
+                    variant="secondary"
+                    type="button"
+                    onClick={() => {
+                      setPostponeReason(meeting.postponementReason || "");
+                      setIsPostponeModalOpen(true);
+                    }}
+                    className="text-xs py-1.5 px-3 rounded-sm inline-flex items-center gap-1.5 bg-amber-50 hover:bg-amber-100 border border-amber-200 font-semibold text-amber-900 cursor-pointer"
+                    title="Postpone meeting and notify participants by email"
+                  >
+                    <CalendarClock size={13} className="text-amber-700" />
+                    <span>Postpone</span>
+                  </Button>
+                )}
+
+                {canManage && !isLocked && meeting.status === "POSTPONED" && (
+                  <Button
+                    variant="primary"
+                    type="button"
+                    onClick={() => setIsEditModalOpen(true)}
+                    className="text-xs py-1.5 px-3 rounded-sm inline-flex items-center gap-1.5 bg-amber-600 hover:bg-amber-700 text-white font-semibold cursor-pointer shadow-xs"
+                    title="Reschedule meeting date and time"
+                  >
+                    <CalendarClock size={13} />
+                    <span>Reschedule Meeting</span>
+                  </Button>
+                )}
+
                 {canManage && (meeting.status === "IN_PROGRESS" || meeting.status === "COMPLETED" || meeting.status === "PENDING_SIGNATURES") && (
                   <Button
                     variant="secondary"
@@ -1081,6 +1156,49 @@ export default function MeetingDetail() {
               >
                 <Unlock size={13} className="text-amber-700" />
                 <span>Unlock Meeting</span>
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Postponed Meeting Alert Banner */}
+      {meeting.status === "POSTPONED" && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50/80 p-4 shadow-2xs flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="mt-0.5 rounded-lg p-2 bg-amber-100 text-amber-800 shrink-0">
+              <CalendarClock size={20} />
+            </div>
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-sm text-amber-950">
+                  Meeting Has Been Postponed
+                </span>
+                <span className="rounded bg-amber-200/70 border border-amber-300 px-2 py-0.5 text-[10px] font-bold text-amber-900 tracking-wider">
+                  POSTPONED
+                </span>
+              </div>
+              <p className="text-xs text-amber-900 leading-relaxed max-w-3xl">
+                The scheduled session was postponed. Participants have been notified by email with notice that the new date and time will be announced once confirmed.
+              </p>
+              {meeting.postponementReason && (
+                <div className="mt-2 rounded-lg bg-white/80 border border-amber-200 px-3 py-2 text-xs text-amber-950">
+                  <span className="font-semibold text-amber-900">Postponement Reason: </span>
+                  {meeting.postponementReason}
+                </div>
+              )}
+            </div>
+          </div>
+          {canManage && (
+            <div className="shrink-0 self-start sm:self-center">
+              <Button
+                variant="primary"
+                type="button"
+                onClick={() => setIsEditModalOpen(true)}
+                className="text-xs py-1.5 px-3.5 bg-amber-600 hover:bg-amber-700 text-white font-semibold shadow-xs inline-flex items-center gap-1.5"
+              >
+                <CalendarClock size={13} />
+                <span>Reschedule Meeting</span>
               </Button>
             </div>
           )}
@@ -1564,6 +1682,94 @@ export default function MeetingDetail() {
                 ) : (
                   <>
                     <Unlock size={14} /> Confirm Unlock & Reopen
+                  </>
+                )}
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* Postpone Meeting Modal Dialog */}
+      {isPostponeModalOpen && meeting && (
+        <Modal
+          open={isPostponeModalOpen}
+          onClose={() => !isSubmittingPostpone && setIsPostponeModalOpen(false)}
+          title="Postpone Meeting"
+        >
+          <div className="space-y-4">
+            <div className="rounded-xl border border-amber-200 bg-amber-50/80 p-4">
+              <div className="flex items-start gap-3">
+                <div className="h-9 w-9 rounded-lg bg-amber-100 border border-amber-200 text-amber-800 flex items-center justify-center shrink-0 mt-0.5">
+                  <CalendarClock size={18} />
+                </div>
+                <div className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <CodeChip>{meeting.code}</CodeChip>
+                    <h4 className="font-bold text-sm text-amber-950 truncate max-w-[280px]">
+                      {meeting.title}
+                    </h4>
+                  </div>
+                  <p className="text-xs text-amber-900/90 leading-relaxed">
+                    Originally scheduled for{" "}
+                    <strong>
+                      {new Date(meeting.date).toLocaleDateString("en-US", {
+                        weekday: "short",
+                        month: "short",
+                        day: "numeric",
+                        year: "numeric",
+                      })}{" "}
+                      ({meeting.startTime} – {meeting.endTime})
+                    </strong>
+                    .
+                  </p>
+                  <p className="text-xs text-amber-800 pt-1">
+                    An email notification with subject <em>&ldquo;Meeting Postponed: {meeting.title}&rdquo;</em> will automatically be sent to all participants and the organizer.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <Field
+              label="Postponement Reason (Optional)"
+              hint="Included in the email notification sent to participants"
+            >
+              <textarea
+                rows={3}
+                value={postponeReason}
+                disabled={isSubmittingPostpone}
+                onChange={(e) => setPostponeReason(e.target.value)}
+                placeholder="e.g. Awaiting executive approval on logistics budget; rescheduled to accommodate key leads travelling..."
+                className={`${inputClass} text-xs sm:text-sm`}
+              />
+            </Field>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate2-100">
+              <Button
+                variant="secondary"
+                type="button"
+                disabled={isSubmittingPostpone}
+                onClick={() => setIsPostponeModalOpen(false)}
+                className="text-xs py-2 px-3.5"
+              >
+                Keep Scheduled
+              </Button>
+              <Button
+                variant="primary"
+                type="button"
+                disabled={isSubmittingPostpone}
+                onClick={handleConfirmPostpone}
+                className="text-xs py-2 px-4 bg-amber-600 hover:bg-amber-700 text-white font-semibold inline-flex items-center gap-1.5 shadow-xs"
+              >
+                {isSubmittingPostpone ? (
+                  <>
+                    <Loader2 size={13} className="animate-spin" />
+                    <span>Postponing...</span>
+                  </>
+                ) : (
+                  <>
+                    <CalendarClock size={14} />
+                    <span>Postpone &amp; Notify</span>
                   </>
                 )}
               </Button>

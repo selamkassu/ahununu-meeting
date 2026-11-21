@@ -38,6 +38,7 @@ const updateSchema = z.object({
   onlineLink: z.preprocess((val) => (val === "" ? null : val), z.string().nullable().optional()),
   priority: z.enum(PRIORITIES).optional(),
   status: z.enum(MEETING_STATUSES).optional(),
+  postponementReason: z.preprocess((val) => (val === "" ? null : val), z.string().nullable().optional()),
   departmentId: z.string().optional(),
   participantIds: z.array(z.string()).min(1, "Please select at least one participant.").optional(),
 });

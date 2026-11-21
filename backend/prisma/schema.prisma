@@ -89,7 +89,7 @@ model User {
 
 // ---------- Meetings ----------
 
-// Status: SCHEDULED | IN_PROGRESS | PENDING_SIGNATURES | READY_FOR_APPROVAL | APPROVED | COMPLETED | CANCELLED
+// Status: SCHEDULED | IN_PROGRESS | POSTPONED | PENDING_SIGNATURES | READY_FOR_APPROVAL | APPROVED | COMPLETED | CANCELLED
 // Priority: LOW | MEDIUM | HIGH | CRITICAL
 model Meeting {
   id                    String    @id @default(cuid())
@@ -103,6 +103,7 @@ model Meeting {
   onlineLink            String?
   priority              String    @default("MEDIUM")
   status                String    @default("SCHEDULED")
+  postponementReason    String?
   organizerId           String
   departmentId          String
   approvedById          String?

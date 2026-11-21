@@ -888,6 +888,143 @@ Ahununu Logistics Meeting Portal`;
   await Promise.allSettled(promises);
 }
 
+// ──────────────────────────────────────────────
+//  3b. Meeting Postponed Notification
+// ──────────────────────────────────────────────
+export async function sendMeetingPostponedEmail(opts: {
+  recipients: { email: string; name: string }[];
+  meetingTitle: string;
+  meetingDate: string;
+  startTime: string;
+  endTime: string;
+  location?: string | null;
+  onlineLink?: string | null;
+  postponementReason?: string | null;
+  postponedByName: string;
+  meetingId: string;
+}): Promise<void> {
+  console.log(`[Email:MeetingPostponed] Dispatching postponement notice for "${opts.meetingTitle}" to ${opts.recipients.length} recipient(s): ${opts.recipients.map(r => r.email).join(", ")}`);
+  const {
+    recipients,
+    meetingTitle,
+    meetingDate,
+    startTime,
+    endTime,
+    location,
+    onlineLink,
+    postponementReason,
+    postponedByName,
+    meetingId,
+  } = opts;
+  const appUrl = getAppUrl();
+  const link = `${appUrl}/meetings/${meetingId}`;
+
+  const promises = recipients.map(async ({ email, name }) => {
+    if (!email) return;
+
+    const reasonSection = postponementReason && postponementReason.trim()
+      ? `
+        <div style="background:#fefce8;border:1px solid #fef08a;border-left:4px solid #eab308;border-radius:6px;padding:14px 16px;margin:16px 0;">
+          <div style="font-size:11px;font-weight:700;letter-spacing:0.5px;text-transform:uppercase;color:#854d0e;margin-bottom:4px;">
+            Reason for Postponement
+          </div>
+          <p style="margin:0;font-size:13px;color:#713f12;font-style:italic;line-height:1.5;">
+            "${postponementReason.trim()}"
+          </p>
+        </div>
+      `
+      : "";
+
+    const locationRow = location && location.trim()
+      ? `<tr>
+          <td style="padding:6px 0;width:160px;font-size:13px;color:#64748b;font-weight:500;">Location</td>
+          <td style="padding:6px 0;font-size:13px;color:#0f172a;font-weight:600;">${location.trim()}</td>
+        </tr>`
+      : "";
+
+    const onlineLinkRow = onlineLink && onlineLink.trim()
+      ? `<tr>
+          <td style="padding:6px 0;width:160px;font-size:13px;color:#64748b;font-weight:500;">Meeting Link</td>
+          <td style="padding:6px 0;font-size:13px;color:#0f172a;font-weight:600;">
+            <a href="${onlineLink.trim()}" style="color:#0b7a6b;word-break:break-all;">${onlineLink.trim()}</a>
+          </td>
+        </tr>`
+      : "";
+
+    const body = `
+      ${greeting(name)}
+
+      <div style="background:#fffbeb;border:1px solid #fde68a;border-left:4px solid #d97706;border-radius:8px;padding:20px 24px;margin:0 0 20px;">
+        <div style="font-size:11px;font-weight:700;letter-spacing:0.8px;text-transform:uppercase;color:#d97706;margin-bottom:4px;">
+          Meeting Postponed
+        </div>
+        <h2 style="margin:0 0 8px;font-size:18px;font-weight:700;color:#92400e;line-height:1.3;">
+          The meeting has been postponed.
+        </h2>
+        <p style="margin:0;font-size:13px;color:#78350f;line-height:1.4;">
+          The meeting <strong>${meetingTitle}</strong> has been marked as postponed by <strong>${postponedByName}</strong>.
+        </p>
+      </div>
+
+      <table cellpadding="0" cellspacing="0" border="0" style="width:100%;margin:0 0 16px;">
+        <tr>
+          <td style="padding:6px 0;width:160px;font-size:13px;color:#64748b;font-weight:500;">Meeting Title</td>
+          <td style="padding:6px 0;font-size:13px;color:#0f172a;font-weight:600;">${meetingTitle}</td>
+        </tr>
+        <tr>
+          <td style="padding:6px 0;width:160px;font-size:13px;color:#64748b;font-weight:500;">Original Scheduled Date &amp; Time</td>
+          <td style="padding:6px 0;font-size:13px;color:#0f172a;font-weight:600;">${meetingDate} (${startTime} – ${endTime})</td>
+        </tr>
+        ${locationRow}
+        ${onlineLinkRow}
+      </table>
+
+      ${reasonSection}
+
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:14px 18px;margin:20px 0;">
+        <p style="margin:0;font-size:13px;color:#334155;line-height:1.5;font-weight:600;">
+          We will share the new date and time once confirmed.
+        </p>
+      </div>
+
+      <div style="text-align:center;margin:24px 0 8px;">
+        <a href="${link}" style="display:inline-block;background:#0b7a6b;color:#ffffff;font-size:13px;font-weight:600;padding:10px 22px;border-radius:6px;text-decoration:none;">
+          View Meeting in Portal →
+        </a>
+      </div>
+    `;
+
+    const textReason = postponementReason && postponementReason.trim()
+      ? `\nPostponement Reason: ${postponementReason.trim()}\n`
+      : "";
+    const textLocation = location && location.trim() ? `\nLocation: ${location.trim()}` : "";
+    const textLink = onlineLink && onlineLink.trim() ? `\nMeeting Link: ${onlineLink.trim()}` : "";
+
+    const text = `Meeting Postponed: ${meetingTitle}
+
+Hello ${name},
+
+The meeting has been postponed.
+
+Meeting Title: ${meetingTitle}
+Original Scheduled Date & Time: ${meetingDate} (${startTime} - ${endTime})${textLocation}${textLink}${textReason}
+We will share the new date and time once confirmed.
+
+Meeting Record: ${link}
+
+Ahununu Logistics Meeting Portal`;
+
+    await sendEmail(
+      email,
+      `Meeting Postponed: ${meetingTitle}`,
+      htmlWrap(`Meeting Postponed: ${meetingTitle}`, body),
+      text
+    );
+  });
+
+  await Promise.allSettled(promises);
+}
+
 // ══════════════════════════════════════════════
 //  4. Diagnostic Test Email
 // ══════════════════════════════════════════════

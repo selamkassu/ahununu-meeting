@@ -23,6 +23,7 @@ const TYPE_LABELS: Record<string, string> = {
   MEETING_INVITE: "Meeting Invitation",
   MEETING_UPDATED: "Meeting Updated",
   MEETING_CANCELLED: "Meeting Cancelled",
+  MEETING_POSTPONED: "Meeting Postponed",
   MEETING_SIGN_REQUEST: "Signature Requested",
   ACTION_ITEM_ASSIGNED: "Action Item Assigned",
   ACTION_ASSIGNED: "Action Item Assigned",

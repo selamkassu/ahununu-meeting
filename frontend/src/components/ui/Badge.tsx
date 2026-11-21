@@ -36,6 +36,8 @@ export function statusTone(status: string): Tone {
       return "warning";
     case "COMPLETED":
       return "success";
+    case "POSTPONED":
+      return "warning";
     case "CANCELLED":
       return "danger";
     case "PENDING":
