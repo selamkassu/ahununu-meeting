@@ -1,0 +1,60 @@
+{
+  "expo": {
+    "name": "Ahununu Meeting Portal",
+    "slug": "ahununu-meeting-portal",
+    "version": "1.0.0",
+    "scheme": "ahununu",
+    "orientation": "portrait",
+    "icon": "./assets/logo.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.ahununulogistics.meetingportal",
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "Use Face ID to quickly and securely unlock your Ahununu Meeting Portal session."
+      }
+    },
+    "android": {
+      "package": "com.ahununulogistics.meetingportal",
+      "adaptiveIcon": {
+        "backgroundColor": "#0B7A6B",
+        "foregroundImage": "./assets/logo.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/logo.png",
+      "bundler": "metro",
+      "output": "single"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/logo.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#0B7A6B"
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Allow Ahununu Meeting Portal to unlock with Face ID."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#0B7A6B"
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
