@@ -16,6 +16,9 @@ import {
   Play,
   Plus,
   RotateCcw,
+  Save,
+  ShieldCheck,
+  Signature,
   Trash2,
   Upload,
   UserCheck,
@@ -44,9 +47,13 @@ import {
   type Priority,
   type User,
 } from "../../types";
-import { formatFileSize, formatShortDate } from "../../utils/formatters";
+import { formatFileSize, formatShortDate, stripHtml } from "../../utils/formatters";
 import { exportMeetingMinutesExcel, exportMeetingMinutesPdf } from "../../utils/exportReport";
-import { getAttendancePermissions, isParticipantAttended } from "../../utils/permissions";
+import {
+  canRequestMeetingSignatures,
+  getAttendancePermissions,
+  isParticipantAttended,
+} from "../../utils/permissions";
 import { Avatar } from "../ui/Avatar";
 import { PriorityBadge, StatusBadge } from "../ui/Badge";
 import { Button } from "../ui/Button";
@@ -59,8 +66,10 @@ import { ModalSheet } from "../ui/ModalSheet";
 import { ProgressBar } from "../ui/ProgressBar";
 import { SearchableUserSheet } from "../ui/SearchableUserSheet";
 import { useToast } from "../ui/Toast";
+import { RichTextEditor } from "./RichTextEditor";
 import { RichTextEditorModal } from "./RichTextEditorModal";
 import { RichTextViewer } from "./RichTextViewer";
+import { isEditorHtmlEmpty, normalizeEditorHtml } from "./richTextShared";
 
 export function AgendaTab({
   meeting,
@@ -232,18 +241,221 @@ export function AgendaTab({
   );
 }
 
+export interface MinutesTabProps {
+  meeting: MeetingDetail;
+  canManage: boolean;
+  isLocked: boolean;
+  onReload: () => Promise<void>;
+  canRequestSignatures?: boolean;
+  requestingSignatures?: boolean;
+  onRequestSignatures?: () => void;
+  hasContentForCompletion?: boolean;
+  isEligibleSigner?: boolean;
+  hasUserSigned?: boolean;
+  signedCount?: number;
+  requiredSignersCount?: number;
+  onOpenSignModal?: () => void;
+  canApprove?: boolean;
+  onOpenApproveModal?: () => void;
+}
+
+interface MinutesSignatureBannerProps {
+  meeting: MeetingDetail;
+  isLocked: boolean;
+  canRequestSignatures: boolean;
+  requestingSignatures: boolean;
+  onRequestSignatures: () => void;
+  hasContentForCompletion: boolean;
+  isEligibleSigner: boolean;
+  hasUserSigned: boolean;
+  signedCount: number;
+  requiredSignersCount: number;
+  onOpenSignModal?: () => void;
+  canApprove: boolean;
+  onOpenApproveModal?: () => void;
+}
+
+/**
+ * Render workflow signature and approval controls directly inside the Minutes tab
+ * so organizers and signers can act from ?tab=minutes as well as the header bar.
+ */
+function MinutesSignatureBanner({
+  meeting,
+  isLocked,
+  canRequestSignatures,
+  requestingSignatures,
+  onRequestSignatures,
+  hasContentForCompletion,
+  isEligibleSigner,
+  hasUserSigned,
+  signedCount,
+  requiredSignersCount,
+  onOpenSignModal,
+  canApprove,
+  onOpenApproveModal,
+}: MinutesSignatureBannerProps) {
+  if (meeting.status === "PENDING_SIGNATURES") {
+    return (
+      <Card style={[styles.itemCard, styles.workflowPendingCard]}>
+        <View style={styles.rowGap}>
+          <Clock size={16} color={COLORS.warning} />
+          <Text style={styles.workflowTitle}>Signature Collection in Progress</Text>
+        </View>
+        <Text style={styles.workflowSub}>
+          {`${signedCount} of ${requiredSignersCount} participant signature(s) collected`}
+        </Text>
+        <ProgressBar
+          percent={
+            requiredSignersCount > 0
+              ? Math.round((signedCount / requiredSignersCount) * 100)
+              : 0
+          }
+          tone="brand"
+        />
+        <View style={styles.rowGapWrap}>
+          {isEligibleSigner && !hasUserSigned && onOpenSignModal ? (
+            <Button
+              variant="primary"
+              compact
+              onPress={onOpenSignModal}
+              icon={<Signature size={14} color={COLORS.white} />}
+            >
+              Affix Signature
+            </Button>
+          ) : null}
+          {hasUserSigned && onOpenSignModal ? (
+            <Button
+              variant="secondary"
+              compact
+              onPress={onOpenSignModal}
+              icon={<CheckCircle2 size={14} color={COLORS.success} />}
+            >
+              View My Signature
+            </Button>
+          ) : null}
+          {canRequestSignatures ? (
+            <Button
+              variant="secondary"
+              compact
+              loading={requestingSignatures}
+              onPress={onRequestSignatures}
+              icon={<Signature size={14} color={COLORS.brand} />}
+            >
+              Resend Signatures
+            </Button>
+          ) : null}
+          {canApprove && onOpenApproveModal ? (
+            <Button
+              variant="primary"
+              compact
+              onPress={onOpenApproveModal}
+              icon={<ShieldCheck size={14} color={COLORS.white} />}
+            >
+              Approve Meeting
+            </Button>
+          ) : null}
+        </View>
+      </Card>
+    );
+  }
+
+  if (meeting.status === "READY_FOR_APPROVAL") {
+    return (
+      <Card style={[styles.itemCard, styles.workflowReadyCard]}>
+        <View style={styles.rowGap}>
+          <CheckCircle2 size={16} color={COLORS.success} />
+          <Text style={styles.workflowTitle}>All Required Signatures Collected</Text>
+        </View>
+        <Text style={styles.workflowSub}>
+          All required participants have signed the minutes. Ready for final approval.
+        </Text>
+        <View style={styles.rowGapWrap}>
+          {hasUserSigned && onOpenSignModal ? (
+            <Button
+              variant="secondary"
+              compact
+              onPress={onOpenSignModal}
+              icon={<CheckCircle2 size={14} color={COLORS.success} />}
+            >
+              View My Signature
+            </Button>
+          ) : null}
+          {canApprove && onOpenApproveModal ? (
+            <Button
+              variant="primary"
+              compact
+              onPress={onOpenApproveModal}
+              icon={<ShieldCheck size={14} color={COLORS.white} />}
+            >
+              Approve Meeting
+            </Button>
+          ) : null}
+        </View>
+      </Card>
+    );
+  }
+
+  if (
+    ["SCHEDULED", "IN_PROGRESS", "COMPLETED"].includes(meeting.status) &&
+    canRequestSignatures
+  ) {
+    return (
+      <Card style={[styles.itemCard, styles.workflowRequestCard]}>
+        <View style={styles.rowGap}>
+          <Signature size={16} color={COLORS.brand} />
+          <Text style={styles.workflowTitle}>Minutes & Digital Signatures</Text>
+        </View>
+        <Text style={styles.workflowSub}>
+          {hasContentForCompletion
+            ? meeting.status === "COMPLETED"
+              ? "Meeting ended. Send the recorded minutes to attended participants for digital signature."
+              : "Send the recorded minutes and decisions to participants for digital signature."
+            : isLocked
+              ? "No minutes or decisions were recorded before this meeting ended. Unlock the meeting to add a Meeting Summary, Decision, or Action Item before requesting signatures."
+              : "Add a Meeting Summary, Decision, or Action Item below before requesting participant signatures."}
+        </Text>
+        <View style={styles.rowGapWrap}>
+          <Button
+            variant={hasContentForCompletion ? "primary" : "secondary"}
+            compact
+            disabled={!hasContentForCompletion}
+            loading={requestingSignatures}
+            onPress={onRequestSignatures}
+            icon={
+              <Signature
+                size={14}
+                color={hasContentForCompletion ? COLORS.white : COLORS.inkMuted}
+              />
+            }
+          >
+            Request Signatures
+          </Button>
+        </View>
+      </Card>
+    );
+  }
+
+  return null;
+}
+
 export function MinutesTab({
   meeting,
   canManage,
   isLocked,
   onReload,
-}: {
-  meeting: MeetingDetail;
-  canManage: boolean;
-  isLocked: boolean;
-  onReload: () => Promise<void>;
-}) {
-  const { hasPermission } = useAuth();
+  canRequestSignatures,
+  requestingSignatures,
+  onRequestSignatures,
+  hasContentForCompletion,
+  isEligibleSigner,
+  hasUserSigned,
+  signedCount,
+  requiredSignersCount,
+  onOpenSignModal,
+  canApprove,
+  onOpenApproveModal,
+}: MinutesTabProps) {
+  const { user, hasPermission } = useAuth();
   const { showToast } = useToast();
   const canRecord =
     !isLocked &&
@@ -253,6 +465,10 @@ export function MinutesTab({
   const canExport =
     hasPermission("reports:export") || hasPermission("ADMIN_OVERRIDE");
 
+  const [isEditingSummary, setIsEditingSummary] = useState(false);
+  const [summaryDraft, setSummaryDraft] = useState("");
+  const [savingSummary, setSavingSummary] = useState(false);
+  const [localRequestingSignatures, setLocalRequestingSignatures] = useState(false);
   const [editorTarget, setEditorTarget] = useState<{
     kind: "summary" | "attendee";
     userId?: string;
@@ -264,25 +480,138 @@ export function MinutesTab({
     (m) => m.type === "SUMMARY" || (!m.type && !m.attendeeId)
   );
   const attendeeNotes = meeting.minutes.filter((m) => m.type === "ATTENDEE");
+  const hasSummaryText = Boolean(summary?.content && !isEditorHtmlEmpty(summary.content));
+
+  const computedHasContent = Boolean(
+    hasSummaryText ||
+      meeting.minutes.some((m) => Boolean(stripHtml(m.content))) ||
+      meeting.decisions.length > 0 ||
+      meeting.actionItems.length > 0
+  );
+  const effectiveHasContent = hasContentForCompletion ?? computedHasContent;
+  const effectiveCanRequestSignatures =
+    canRequestSignatures ??
+    canRequestMeetingSignatures({
+      meeting,
+      user,
+      hasPerm: hasPermission,
+    });
+  const signerIds = new Set(meeting.participants.map((p) => p.user.id));
+  if (meeting.organizer?.id) signerIds.add(meeting.organizer.id);
+  const effectiveRequiredCount = requiredSignersCount ?? signerIds.size;
+  const participantSignatures = meeting.participantSignatures || [];
+  const effectiveSignedCount =
+    signedCount ??
+    participantSignatures.filter((s) => Boolean(s.signedAt)).length;
+  const effectiveHasUserSigned =
+    hasUserSigned ??
+    Boolean(
+      user?.id &&
+        participantSignatures.some(
+          (s) => s.userId === user.id && Boolean(s.signedAt)
+        )
+    );
+  const effectiveIsEligibleSigner =
+    isEligibleSigner ??
+    Boolean(
+      user?.id &&
+        (meeting.organizer?.id === user.id ||
+          meeting.participants.some((p) => p.user.id === user.id) ||
+          hasPermission("minutes:sign") ||
+          hasPermission("ADMIN_OVERRIDE"))
+    );
+  const hasAdmin = hasPermission("ADMIN_OVERRIDE");
+  const effectiveCanApprove =
+    canApprove ??
+    Boolean(
+      (hasAdmin || hasPermission("meetings:approve")) &&
+        (meeting.status === "READY_FOR_APPROVAL" ||
+          (meeting.status === "PENDING_SIGNATURES" && hasAdmin))
+    );
+  const isBusyRequesting = Boolean(
+    requestingSignatures || localRequestingSignatures
+  );
+
+  const handleTriggerRequestSignatures = async () => {
+    if (onRequestSignatures) {
+      onRequestSignatures();
+      return;
+    }
+    if (localRequestingSignatures) return;
+    setLocalRequestingSignatures(true);
+    try {
+      await meetingsApi.requestSignatures(meeting.id);
+      await onReload();
+      showToast("Signature requests sent to participants.", "success");
+    } catch (err: any) {
+      showToast(err?.message || "Failed to send signature requests.", "error");
+    } finally {
+      setLocalRequestingSignatures(false);
+    }
+  };
+
+  const openInlineSummaryEditor = (initialHtml: string) => {
+    setSummaryDraft(initialHtml);
+    setIsEditingSummary(true);
+  };
+
+  const handleSaveSummary = async () => {
+    const normalized = normalizeEditorHtml(summaryDraft);
+    if (savingSummary || isEditorHtmlEmpty(normalized)) return;
+    setSavingSummary(true);
+    try {
+      await meetingsApi.upsertMinutesSummary(meeting.id, normalized);
+      await onReload();
+      setIsEditingSummary(false);
+      showToast("Meeting summary saved.", "success");
+    } catch (err: any) {
+      showToast(err?.message || "Failed to save meeting summary.", "error");
+    } finally {
+      setSavingSummary(false);
+    }
+  };
 
   const handleSaveEditor = async (html: string) => {
     if (!editorTarget) return;
-    if (editorTarget.kind === "summary") {
-      await meetingsApi.upsertMinutesSummary(meeting.id, html);
-    } else if (editorTarget.userId) {
-      await meetingsApi.upsertAttendeeMinutes(
-        meeting.id,
-        editorTarget.userId,
-        html,
-        editorTarget.name
-      );
+    const normalized = normalizeEditorHtml(html);
+    try {
+      if (editorTarget.kind === "summary") {
+        await meetingsApi.upsertMinutesSummary(meeting.id, normalized);
+        setIsEditingSummary(false);
+      } else if (editorTarget.userId) {
+        await meetingsApi.upsertAttendeeMinutes(
+          meeting.id,
+          editorTarget.userId,
+          normalized,
+          editorTarget.name
+        );
+      }
+      await onReload();
+      showToast("Minutes saved.", "success");
+    } catch (err: any) {
+      showToast(err?.message || "Failed to save minutes.", "error");
+      throw err;
     }
-    await onReload();
-    showToast("Minutes saved.", "success");
   };
 
   return (
     <View style={styles.tabBody}>
+      <MinutesSignatureBanner
+        meeting={meeting}
+        isLocked={isLocked}
+        canRequestSignatures={effectiveCanRequestSignatures}
+        requestingSignatures={isBusyRequesting}
+        onRequestSignatures={handleTriggerRequestSignatures}
+        hasContentForCompletion={effectiveHasContent}
+        isEligibleSigner={effectiveIsEligibleSigner}
+        hasUserSigned={effectiveHasUserSigned}
+        signedCount={effectiveSignedCount}
+        requiredSignersCount={effectiveRequiredCount}
+        onOpenSignModal={onOpenSignModal}
+        canApprove={effectiveCanApprove}
+        onOpenApproveModal={onOpenApproveModal}
+      />
+
       {canExport ? (
         <View style={styles.rowGap}>
           <Button
@@ -307,27 +636,96 @@ export function MinutesTab({
       {/* Summary Minutes Card */}
       <Card style={styles.itemCard}>
         <View style={styles.rowBetween}>
-          <Text style={styles.sectionHeading}>Meeting Summary</Text>
-          {canRecord ? (
+          <View style={styles.rowGap}>
+            <FileText size={16} color={COLORS.brand} />
+            <Text style={styles.sectionHeading}>Meeting Summary</Text>
+          </View>
+          {canRecord && hasSummaryText && !isEditingSummary ? (
             <Button
               variant="secondary"
               compact
-              onPress={() =>
-                setEditorTarget({
-                  kind: "summary",
-                  initialHtml: summary?.content || "",
-                })
-              }
+              onPress={() => openInlineSummaryEditor(summary?.content || "")}
               icon={<Pencil size={13} color={COLORS.brand} />}
             >
-              {summary ? "Edit" : "Write"}
+              Edit Summary
             </Button>
           ) : null}
         </View>
-        {summary?.content ? (
-          <RichTextViewer content={summary.content} />
+
+        {isEditingSummary ? (
+          <View style={styles.summaryEditWrap}>
+            <RichTextEditor
+              value={summaryDraft}
+              onChange={setSummaryDraft}
+              placeholder="Write a general summary of the meeting..."
+              minHeight={240}
+              disabled={savingSummary}
+              onExpandFullscreen={() =>
+                setEditorTarget({
+                  kind: "summary",
+                  initialHtml: summaryDraft,
+                })
+              }
+            />
+            <Text style={styles.helperHint}>
+              Use headings, bold, lists, quotes, links, tables, images, and attachments as needed.
+            </Text>
+            <View style={styles.summaryEditActions}>
+              <Button
+                variant="secondary"
+                compact
+                disabled={savingSummary}
+                onPress={() => {
+                  setIsEditingSummary(false);
+                  setSummaryDraft(summary?.content || "");
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="primary"
+                compact
+                loading={savingSummary}
+                disabled={savingSummary || isEditorHtmlEmpty(summaryDraft)}
+                onPress={handleSaveSummary}
+                icon={<Save size={13} color={COLORS.white} />}
+              >
+                Save Meeting Summary
+              </Button>
+            </View>
+          </View>
+        ) : hasSummaryText && summary ? (
+          <View style={styles.summaryViewWrap}>
+            <View style={styles.summaryViewerBox}>
+              <RichTextViewer content={summary.content} />
+            </View>
+            <Text style={styles.recordedMeta}>
+              Last recorded by{" "}
+              <Text style={styles.recordedAuthor}>
+                {summary.recordedBy?.name || meeting.organizer?.name || "Organizer"}
+              </Text>
+              {" · "}
+              {formatShortDate(summary.updatedAt || summary.createdAt)}
+            </Text>
+          </View>
         ) : (
-          <Text style={styles.mutedText}>No summary recorded yet.</Text>
+          <View style={styles.summaryEmptyBox}>
+            <FileText size={24} color={COLORS.inkSubtle} />
+            <Text style={styles.summaryEmptyTitle}>No meeting summary recorded yet</Text>
+            <Text style={styles.summaryEmptySub}>
+              Capture the general overview and key discussion points so nothing gets lost.
+            </Text>
+            {canRecord ? (
+              <Button
+                variant="primary"
+                compact
+                onPress={() => openInlineSummaryEditor("")}
+                icon={<Plus size={14} color={COLORS.white} />}
+              >
+                Write Meeting Summary
+              </Button>
+            ) : null}
+          </View>
         )}
       </Card>
 
@@ -1713,5 +2111,93 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.canvas,
     borderWidth: 1,
     borderColor: COLORS.border,
+  },
+  summaryEditWrap: {
+    gap: SPACING.sm,
+    paddingTop: 4,
+  },
+  helperHint: {
+    fontFamily: FONTS.regular,
+    fontSize: 11.5,
+    color: COLORS.inkSubtle,
+  },
+  summaryEditActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 8,
+  },
+  summaryViewWrap: {
+    gap: 8,
+    paddingTop: 4,
+  },
+  summaryViewerBox: {
+    backgroundColor: COLORS.canvas,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADII.md,
+    padding: SPACING.md,
+  },
+  recordedMeta: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    color: COLORS.inkMuted,
+  },
+  recordedAuthor: {
+    fontFamily: FONTS.bold,
+    color: COLORS.inkSecondary,
+  },
+  summaryEmptyBox: {
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: SPACING.xl,
+    paddingHorizontal: SPACING.lg,
+    borderWidth: 1,
+    borderStyle: "dashed",
+    borderColor: COLORS.borderStrong,
+    borderRadius: RADII.md,
+    backgroundColor: COLORS.canvas,
+  },
+  summaryEmptyTitle: {
+    fontFamily: FONTS.bold,
+    fontSize: 13.5,
+    color: COLORS.inkSecondary,
+    textAlign: "center",
+  },
+  summaryEmptySub: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    color: COLORS.inkMuted,
+    textAlign: "center",
+    lineHeight: 17,
+  },
+  rowGapWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: SPACING.sm,
+  },
+  workflowPendingCard: {
+    backgroundColor: COLORS.warningBg,
+    borderColor: COLORS.warningBorder,
+  },
+  workflowReadyCard: {
+    backgroundColor: COLORS.successBg,
+    borderColor: COLORS.successBorder,
+  },
+  workflowRequestCard: {
+    backgroundColor: COLORS.brandTint,
+    borderColor: COLORS.brandLight,
+  },
+  workflowTitle: {
+    fontFamily: FONTS.bold,
+    fontSize: 13.5,
+    color: COLORS.ink,
+  },
+  workflowSub: {
+    fontFamily: FONTS.regular,
+    fontSize: 12.5,
+    color: COLORS.inkSecondary,
+    lineHeight: 18,
   },
 });

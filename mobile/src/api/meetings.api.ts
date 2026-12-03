@@ -105,7 +105,7 @@ export const meetingsApi = {
 
   // Workflow & Digital Signatures
   requestSignatures: (id: string) =>
-    api.post<MeetingDetail>(`/meetings/${id}/request-signatures`),
+    api.post<MeetingDetail>(`/meetings/${id}/request-signatures`, {}),
 
   participantSign: (id: string, signature: string) =>
     api.post<MeetingDetail>(`/meetings/${id}/participant-sign`, { signature }),

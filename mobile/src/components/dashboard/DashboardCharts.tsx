@@ -1,37 +1,93 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { BarChart, PieChart } from "react-native-gifted-charts";
-import { COLORS, FONTS, RADII, SPACING } from "../../theme/tokens";
+import { COLORS, FONTS, RADII } from "../../theme/tokens";
 import type { DashboardResponse } from "../../types";
-import { Card, CardHeader } from "../ui/Card";
+
+const CHART_PALETTE = {
+  surface: "#FFFFFF",
+  border: "#E5E2D9",
+  rule: "#EEECE4",
+  track: "#EFECE4",
+  ink: "#131D1B",
+  inkBody: "#3A4744",
+  muted: "#6E7774",
+  teal: "#0B7A6B",
+  amber: "#F2B04A",
+  lime: "#AED580",
+  crimson: "#B3392F",
+} as const;
 
 const STATUS_COLORS: Record<string, string> = {
-  PENDING: "#E0932B",
-  IN_PROGRESS: "#AED580",
+  PENDING: CHART_PALETTE.amber,
+  IN_PROGRESS: CHART_PALETTE.lime,
   POSTPONED: "#D97706",
-  COMPLETED: "#0B7A6B",
-  CANCELLED: "#D64545",
+  COMPLETED: CHART_PALETTE.teal,
+  CANCELLED: CHART_PALETTE.crimson,
 };
 
-export function DashboardCharts({ charts }: { charts: DashboardResponse["charts"] }) {
-  const barData = (charts.monthlyMeetings || []).map((m) => ({
-    value: m.count,
-    label: m.month,
-    frontColor: COLORS.brand,
-  }));
+function DashboardChartCard({
+  title,
+  subtitle,
+  children,
+}: {
+  title: string;
+  subtitle: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <View style={styles.card}>
+      <View style={styles.cardHeader}>
+        <Text style={styles.cardTitle}>{title}</Text>
+        <Text style={styles.cardSubtitle}>{subtitle}</Text>
+      </View>
+      {children}
+    </View>
+  );
+}
 
-  const lineData = (charts.monthlyMeetings || []).map((m) => ({
-    value: m.completed,
-    // Render SVG circles via renderSpecificDataPoints (no onPress -> avoids react-native-svg injecting onResponderTerminate onto DOM <circle> in React 19 Web)
-    showDataPoint: true,
-    dataPointColor: COLORS.accentDark,
-    dataPointRadius: 3.5,
-  })) as Array<{
-    value: number;
-    showDataPoint?: boolean;
-    dataPointColor?: string;
-    dataPointRadius?: number;
-  }>;
+export function DashboardCharts({ charts }: { charts: DashboardResponse["charts"] }) {
+  const { width: windowWidth } = useWindowDimensions();
+  const monthly = charts.monthlyMeetings || [];
+
+  const barWidth = 11;
+  const innerGap = 3;
+  const monthCount = Math.max(monthly.length, 1);
+  const plotWidth = Math.min(420, Math.max(210, windowWidth - 104));
+  const groupGap = Math.max(
+    8,
+    Math.min(
+      18,
+      Math.floor((plotWidth - 22 - monthCount * (barWidth * 2 + innerGap)) / monthCount)
+    )
+  );
+
+  const groupedBarData = monthly.flatMap((m) => [
+    {
+      value: m.count,
+      label: m.month,
+      spacing: innerGap,
+      labelWidth: barWidth * 2 + innerGap + 4,
+      labelTextStyle: styles.axisText,
+      frontColor: CHART_PALETTE.teal,
+      barBorderTopLeftRadius: 5,
+      barBorderTopRightRadius: 5,
+      barBorderBottomLeftRadius: 2,
+      barBorderBottomRightRadius: 2,
+    },
+    {
+      value: m.completed,
+      spacing: groupGap,
+      frontColor: CHART_PALETTE.amber,
+      barBorderTopLeftRadius: 5,
+      barBorderTopRightRadius: 5,
+      barBorderBottomLeftRadius: 2,
+      barBorderBottomRightRadius: 2,
+    },
+  ]);
+
+  const rawMax = Math.max(...monthly.flatMap((m) => [m.count, m.completed]), 1);
+  const maxValue = rawMax <= 10 ? 10 : Math.ceil(rawMax / 2) * 2;
 
   const pieData = (charts.actionItemStatus || [])
     .filter((s) => s.count > 0)
@@ -50,48 +106,45 @@ export function DashboardCharts({ charts }: { charts: DashboardResponse["charts"
 
   return (
     <View style={styles.stack}>
-      {/* 1. Monthly Meetings (Bar + Line) */}
-      <Card>
-        <CardHeader
-          title="Monthly Meetings"
-          subtitle="Trailing 6 months, scheduled vs completed"
-        />
+      {/* 1. Monthly Meetings (Grouped Paired Pill Bars: Scheduled vs Completed) */}
+      <DashboardChartCard
+        title="Monthly Meetings"
+        subtitle="Trailing 6 months, scheduled vs completed"
+      >
         <View style={styles.chartBody}>
-          {barData.length > 0 ? (
+          {groupedBarData.length > 0 ? (
             <>
-              <BarChart
-                data={barData}
-                showLine
-                lineData={lineData}
-                lineConfig={{
-                  color: COLORS.accent,
-                  thickness: 2.5,
-                  curved: true,
-                  hideDataPoints: true,
-                  dataPointsColor: COLORS.accentDark,
-                  dataPointsRadius: 3.5,
-                }}
-                barWidth={22}
-                spacing={22}
-                initialSpacing={14}
-                roundedTop
-                noOfSections={4}
-                yAxisThickness={0}
-                xAxisColor={COLORS.border}
-                rulesColor={COLORS.surfaceSubtle}
-                rulesType="dashed"
-                yAxisTextStyle={styles.axisText}
-                xAxisLabelTextStyle={styles.axisText}
-                height={170}
-                isAnimated
-              />
+              <View style={styles.barWrap}>
+                <BarChart
+                  data={groupedBarData}
+                  width={plotWidth}
+                  yAxisLabelWidth={26}
+                  barWidth={barWidth}
+                  initialSpacing={10}
+                  endSpacing={6}
+                  noOfSections={2}
+                  maxValue={maxValue}
+                  yAxisThickness={0}
+                  xAxisThickness={1}
+                  xAxisColor={CHART_PALETTE.rule}
+                  rulesColor={CHART_PALETTE.rule}
+                  rulesType="solid"
+                  yAxisTextStyle={styles.axisText}
+                  xAxisLabelTextStyle={styles.axisText}
+                  height={156}
+                />
+              </View>
               <View style={styles.legendRow}>
                 <View style={styles.legendItem}>
-                  <View style={[styles.legendDot, { backgroundColor: COLORS.brand }]} />
-                  <Text style={styles.legendLabel}>Meetings</Text>
+                  <View
+                    style={[styles.legendSquare, { backgroundColor: CHART_PALETTE.teal }]}
+                  />
+                  <Text style={styles.legendLabel}>Scheduled</Text>
                 </View>
                 <View style={styles.legendItem}>
-                  <View style={[styles.legendDot, { backgroundColor: COLORS.accentDark }]} />
+                  <View
+                    style={[styles.legendSquare, { backgroundColor: CHART_PALETTE.amber }]}
+                  />
                   <Text style={styles.legendLabel}>Completed</Text>
                 </View>
               </View>
@@ -100,14 +153,13 @@ export function DashboardCharts({ charts }: { charts: DashboardResponse["charts"
             <Text style={styles.emptyText}>No monthly meeting records yet.</Text>
           )}
         </View>
-      </Card>
+      </DashboardChartCard>
 
       {/* 2. Action Item Status Donut */}
-      <Card>
-        <CardHeader
-          title="Action Item Status"
-          subtitle="Distribution across all action items"
-        />
+      <DashboardChartCard
+        title="Action Item Status"
+        subtitle="Distribution across all action items"
+      >
         <View style={styles.donutWrap}>
           {pieData.length > 0 ? (
             <>
@@ -116,7 +168,7 @@ export function DashboardCharts({ charts }: { charts: DashboardResponse["charts"
                 donut
                 radius={76}
                 innerRadius={50}
-                innerCircleColor={COLORS.surface}
+                innerCircleColor={CHART_PALETTE.surface}
                 centerLabelComponent={() => (
                   <View style={styles.centerLabel}>
                     <Text style={styles.centerNum}>{totalActionCount}</Text>
@@ -145,14 +197,13 @@ export function DashboardCharts({ charts }: { charts: DashboardResponse["charts"
             <Text style={styles.emptyText}>No action items recorded yet.</Text>
           )}
         </View>
-      </Card>
+      </DashboardChartCard>
 
       {/* 3. Department Performance Horizontal Bars */}
-      <Card>
-        <CardHeader
-          title="Department Performance"
-          subtitle="Action item completion rate by department"
-        />
+      <DashboardChartCard
+        title="Department Performance"
+        subtitle="Action item completion rate by department"
+      >
         <View style={styles.deptList}>
           {(charts.departmentPerformance || []).length === 0 ? (
             <Text style={styles.emptyText}>No department data available.</Text>
@@ -173,7 +224,7 @@ export function DashboardCharts({ charts }: { charts: DashboardResponse["charts"
                         styles.deptFill,
                         {
                           width: `${rate}%`,
-                          backgroundColor: COLORS.success,
+                          backgroundColor: CHART_PALETTE.teal,
                         },
                       ]}
                     />
@@ -187,24 +238,26 @@ export function DashboardCharts({ charts }: { charts: DashboardResponse["charts"
             })
           )}
         </View>
-      </Card>
+      </DashboardChartCard>
 
       {/* 4. Meeting Completion Rate Radial Gauge */}
-      <Card>
-        <CardHeader title="Meeting Completion Rate" subtitle="Overall, all-time" />
+      <DashboardChartCard
+        title="Meeting Completion Rate"
+        subtitle="Overall, all-time"
+      >
         <View style={styles.gaugeWrap}>
           <PieChart
             data={[
-              { value: Math.max(completionRate, 0.01), color: COLORS.brand },
+              { value: Math.max(completionRate, 0.01), color: CHART_PALETTE.teal },
               {
                 value: Math.max(100 - completionRate, 0.01),
-                color: COLORS.surfaceSubtle,
+                color: CHART_PALETTE.track,
               },
             ]}
             donut
             radius={68}
             innerRadius={50}
-            innerCircleColor={COLORS.surface}
+            innerCircleColor={CHART_PALETTE.surface}
             centerLabelComponent={() => (
               <View style={styles.centerLabel}>
                 <Text style={styles.gaugePercent}>{completionRate}%</Text>
@@ -213,32 +266,72 @@ export function DashboardCharts({ charts }: { charts: DashboardResponse["charts"
             )}
           />
         </View>
-      </Card>
+      </DashboardChartCard>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  stack: { gap: SPACING.md },
+  stack: { gap: 12 },
+  card: {
+    backgroundColor: CHART_PALETTE.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: CHART_PALETTE.border,
+    overflow: "hidden",
+    shadowColor: COLORS.black,
+    shadowOpacity: 0.03,
+    shadowOffset: { width: 0, height: 1 },
+    shadowRadius: 3,
+    elevation: 1,
+  },
+  cardHeader: {
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 6,
+    gap: 2,
+  },
+  cardTitle: {
+    fontFamily: FONTS.bold,
+    fontSize: 16,
+    lineHeight: 22,
+    color: CHART_PALETTE.ink,
+  },
+  cardSubtitle: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: CHART_PALETTE.muted,
+  },
   chartBody: {
-    padding: SPACING.lg,
-    gap: SPACING.md,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 16,
+    gap: 14,
+  },
+  barWrap: {
     alignItems: "center",
   },
   axisText: {
     fontFamily: FONTS.regular,
-    fontSize: 10.5,
-    color: COLORS.inkMuted,
+    fontSize: 11,
+    color: CHART_PALETTE.muted,
   },
   legendRow: {
     flexDirection: "row",
-    justifyContent: "center",
-    gap: SPACING.lg,
+    justifyContent: "flex-start",
+    alignItems: "center",
+    gap: 18,
   },
   legendItem: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
+  },
+  legendSquare: {
+    width: 10,
+    height: 10,
+    borderRadius: 3,
   },
   legendDot: {
     width: 10,
@@ -248,14 +341,14 @@ const styles = StyleSheet.create({
   legendLabel: {
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: COLORS.inkBody,
+    color: CHART_PALETTE.inkBody,
   },
   donutWrap: {
-    padding: SPACING.lg,
+    padding: 16,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-around",
-    gap: SPACING.lg,
+    gap: 16,
     flexWrap: "wrap",
   },
   centerLabel: {
@@ -265,12 +358,12 @@ const styles = StyleSheet.create({
   centerNum: {
     fontFamily: FONTS.bold,
     fontSize: 20,
-    color: COLORS.ink,
+    color: CHART_PALETTE.ink,
   },
   centerSub: {
     fontFamily: FONTS.regular,
     fontSize: 11,
-    color: COLORS.inkMuted,
+    color: CHART_PALETTE.muted,
   },
   donutLegend: {
     flex: 1,
@@ -286,16 +379,16 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: FONTS.medium,
     fontSize: 12,
-    color: COLORS.inkBody,
+    color: CHART_PALETTE.inkBody,
   },
   donutLegendCount: {
     fontFamily: FONTS.monoBold,
     fontSize: 12,
-    color: COLORS.ink,
+    color: CHART_PALETTE.ink,
   },
   deptList: {
-    padding: SPACING.lg,
-    gap: SPACING.md,
+    padding: 16,
+    gap: 12,
   },
   deptItem: {
     gap: 5,
@@ -310,17 +403,17 @@ const styles = StyleSheet.create({
     flex: 1,
     fontFamily: FONTS.medium,
     fontSize: 13,
-    color: COLORS.inkSecondary,
+    color: CHART_PALETTE.ink,
   },
   deptRate: {
     fontFamily: FONTS.monoBold,
     fontSize: 12.5,
-    color: COLORS.ink,
+    color: CHART_PALETTE.ink,
   },
   deptTrack: {
     height: 9,
     borderRadius: RADII.full,
-    backgroundColor: COLORS.surfaceSubtle,
+    backgroundColor: CHART_PALETTE.track,
     overflow: "hidden",
   },
   deptFill: {
@@ -330,22 +423,22 @@ const styles = StyleSheet.create({
   deptSub: {
     fontFamily: FONTS.regular,
     fontSize: 11,
-    color: COLORS.inkMuted,
+    color: CHART_PALETTE.muted,
   },
   gaugeWrap: {
-    padding: SPACING.lg,
+    padding: 16,
     alignItems: "center",
     justifyContent: "center",
   },
   gaugePercent: {
     fontFamily: FONTS.bold,
     fontSize: 24,
-    color: COLORS.ink,
+    color: CHART_PALETTE.ink,
   },
   emptyText: {
     fontFamily: FONTS.regular,
     fontSize: 13,
-    color: COLORS.inkMuted,
+    color: CHART_PALETTE.muted,
     textAlign: "center",
     paddingVertical: 20,
   },

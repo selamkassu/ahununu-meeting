@@ -7,6 +7,7 @@ import { buildAuthenticatedUrl, buildUrl, getToken } from "../api/client";
 import { ALLOWED_DOCUMENT_EXTENSIONS, getFileExt } from "../utils/formatters";
 
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // Matches backend/src/modules/meeting/documents/documents.routes.ts
+const MAX_INLINE_EMBED_BYTES = 5 * 1024 * 1024; // Keeps embedded minutes HTML fast to sync
 
 export interface PickedUploadFile {
   uri: string;
@@ -101,6 +102,68 @@ export function buildDocumentFormData(file: PickedUploadFile): FormData {
     type: file.type,
   } as any);
   return formData;
+}
+
+/**
+ * Convert a picked image or document into a data: URI matching web FileReader.readAsDataURL output.
+ */
+export async function readPickedFileAsDataUrl(
+  file: PickedUploadFile,
+  maxBytes: number = MAX_INLINE_EMBED_BYTES
+): Promise<string> {
+  if (file.size && file.size > maxBytes) {
+    throw new Error(
+      `File exceeds the ${Math.round(maxBytes / (1024 * 1024))}MB limit for inline minutes embedding. Use the Documents tab for large files.`
+    );
+  }
+
+  if (Platform.OS === "web") {
+    const blob =
+      file.webFile ??
+      ((await fetch(file.uri).then((res) => res.blob())) as Blob | undefined);
+    if (!blob) {
+      throw new Error("Failed to read selected file.");
+    }
+    if (blob.size > maxBytes) {
+      throw new Error(
+        `File exceeds the ${Math.round(maxBytes / (1024 * 1024))}MB limit for inline minutes embedding.`
+      );
+    }
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("Failed to read file."));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  const nativeFile = new File(file.uri);
+  const base64 = await nativeFile.base64();
+  const mime = file.type || "application/octet-stream";
+  return `data:${mime};base64,${base64}`;
+}
+
+/**
+ * Save and share an inline base64 data: attachment chip tapped inside native RichTextViewer.
+ */
+export async function shareDataUriAttachment(
+  dataUrl: string,
+  fileName: string
+): Promise<void> {
+  const commaIdx = dataUrl.indexOf(",");
+  if (commaIdx === -1) {
+    throw new Error("Invalid attachment data.");
+  }
+  const base64Payload = dataUrl.slice(commaIdx + 1);
+  const safeName = (fileName || "attachment").replace(/[^a-zA-Z0-9._-]/g, "_");
+  const target = new File(Paths.cache, `${Date.now()}-${safeName}`);
+  await target.write(base64Payload, { encoding: "base64" });
+
+  const canShare = await Sharing.isAvailableAsync();
+  if (!canShare) {
+    throw new Error("Sharing is not available on this device.");
+  }
+  await Sharing.shareAsync(target.uri, { dialogTitle: fileName || safeName });
 }
 
 export function getDocumentViewUrl(meetingId: string, documentId: string): string {

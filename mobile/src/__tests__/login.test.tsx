@@ -188,4 +188,43 @@ describe("LoginScreen", () => {
       expect(mockReplace).toHaveBeenCalledWith("/(app)/(tabs)");
     });
   });
+
+  it("renders redesigned pine hero with lime accent and curved cream sheet fields", async () => {
+    const { getByText, getByPlaceholderText, getByLabelText, queryByText } = await render(
+      <LoginScreen />
+    );
+
+    const brandText = getByText("Ahununu Logistics");
+    expect(brandText).toBeTruthy();
+    expect(brandText.props.style).toEqual(
+      expect.objectContaining({ color: "#AED580" })
+    );
+
+    const dotText = getByText(".");
+    expect(dotText.props.style).toEqual(
+      expect.objectContaining({ color: "#AED580" })
+    );
+
+    expect(getByLabelText("Meetings that end in decisions.")).toBeTruthy();
+    expect(getByText("Work email")).toBeTruthy();
+    expect(getByText("Password")).toBeTruthy();
+    expect(getByText("Forgot password?")).toBeTruthy();
+    expect(getByText("or")).toBeTruthy();
+    expect(getByText("Have a reset token?")).toBeTruthy();
+    expect(getByText("Server URL")).toBeTruthy();
+
+    // Password eye toggle switches secureTextEntry state
+    const passwordInput = getByPlaceholderText("Enter your password");
+    expect(passwordInput.props.secureTextEntry).toBe(true);
+    await fireEvent.press(getByLabelText("Show password"));
+    expect(getByPlaceholderText("Enter your password").props.secureTextEntry).toBe(false);
+    await fireEvent.press(getByLabelText("Hide password"));
+    expect(getByPlaceholderText("Enter your password").props.secureTextEntry).toBe(true);
+
+    // Switching to Sign Up and returning preserves quiet sheet flow
+    await fireEvent.press(getByText("Sign Up"));
+    expect(getByText("Create your account")).toBeTruthy();
+    await fireEvent.press(getByText("Back to Sign In"));
+    expect(queryByText("Create your account")).toBeNull();
+  });
 });

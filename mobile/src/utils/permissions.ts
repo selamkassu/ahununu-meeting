@@ -17,42 +17,160 @@ export function checkPermission(permissions: string[] | Set<string>, permission:
   return false;
 }
 
-export function hasMeetingStarted(meeting: {
+/**
+ * Compute local wall-clock timestamp (ms) for a meeting's scheduled date and startTime.
+ */
+export function getMeetingStartTimestamp(meeting: {
   date: string | Date;
   startTime: string;
-  status?: MeetingStatus | string;
-}): boolean {
-  if (meeting.status && meeting.status !== "SCHEDULED") return true;
+}): number | null {
   const dateStr =
     typeof meeting.date === "string"
       ? meeting.date.split("T")[0]
       : new Date(meeting.date).toISOString().split("T")[0];
   const [startH, startM] = (meeting.startTime || "00:00").split(":").map(Number);
   const [year, month, day] = dateStr.split("-").map(Number);
-  const startDateTime = new Date(year, (month || 1) - 1, day || 1, startH || 0, startM || 0, 0, 0);
-  return Date.now() >= startDateTime.getTime();
+  if (!year || !month || !day) return null;
+  const startDateTime = new Date(year, month - 1, day, startH || 0, startM || 0, 0, 0);
+  const ts = startDateTime.getTime();
+  return Number.isNaN(ts) ? null : ts;
+}
+
+export function hasMeetingStarted(
+  meeting: {
+    date: string | Date;
+    startTime: string;
+    status?: MeetingStatus | string;
+  },
+  nowMs: number = Date.now()
+): boolean {
+  if (meeting.status && meeting.status !== "SCHEDULED") return true;
+  const startTs = getMeetingStartTimestamp(meeting);
+  if (startTs === null) return false;
+  return nowMs >= startTs;
+}
+
+/**
+ * Determine whether a meeting session has concluded by status or scheduled end time.
+ */
+export function hasMeetingEnded(meeting: {
+  date: string | Date;
+  endTime: string;
+  status?: MeetingStatus | string;
+}): boolean {
+  if (meeting.status === "COMPLETED") return true;
+  if (meeting.status === "CANCELLED" || meeting.status === "POSTPONED") return false;
+  const dateStr =
+    typeof meeting.date === "string"
+      ? meeting.date.split("T")[0]
+      : new Date(meeting.date).toISOString().split("T")[0];
+  const [endH, endM] = (meeting.endTime || "00:00").split(":").map(Number);
+  const [year, month, day] = dateStr.split("-").map(Number);
+  const endDateTime = new Date(year, (month || 1) - 1, day || 1, endH || 0, endM || 0, 0, 0);
+  return Date.now() >= endDateTime.getTime();
+}
+
+export type MeetingEditBlockReason = "LOCKED" | "STARTED" | "NO_PERMISSION" | null;
+
+export interface MeetingEditAccess {
+  canEditDetails: boolean;
+  canReschedule: boolean;
+  isLocked: boolean;
+  hasStarted: boolean;
+  blockReason: MeetingEditBlockReason;
+}
+
+/**
+ * Evaluate whether a user may edit meeting details ("Edit Info") or reschedule
+ * a postponed session, enforcing non-ADMIN_OVERRIDE blocking once a meeting has
+ * started while respecting backend locks (unlock required before editing).
+ */
+export function getMeetingEditAccess({
+  meeting,
+  user,
+  hasPerm,
+  nowMs = Date.now(),
+}: {
+  meeting: MeetingListItem | MeetingDetail | null | undefined;
+  user: User | null;
+  hasPerm: (perm: string) => boolean;
+  nowMs?: number;
+}): MeetingEditAccess {
+  if (!meeting) {
+    return {
+      canEditDetails: false,
+      canReschedule: false,
+      isLocked: false,
+      hasStarted: false,
+      blockReason: "NO_PERMISSION",
+    };
+  }
+
+  const isLocked = isLockedMeeting(meeting.status);
+  const hasStarted = hasMeetingStarted(meeting, nowMs);
+  const hasAdminOverride = hasPerm("ADMIN_OVERRIDE");
+  const userDeptId = user?.department?.id || user?.departmentId;
+  const hasEditScope =
+    hasAdminOverride ||
+    hasPerm("meetings:edit:all") ||
+    (hasPerm("meetings:edit:dept") &&
+      Boolean(userDeptId && userDeptId === meeting.department?.id)) ||
+    (hasPerm("meetings:edit:own") &&
+      Boolean(user?.id && user.id === meeting.organizer?.id));
+
+  const isPostponed = meeting.status === "POSTPONED";
+  const canReschedule = isPostponed && !isLocked && hasEditScope;
+
+  if (isLocked) {
+    return {
+      canEditDetails: false,
+      canReschedule: false,
+      isLocked: true,
+      hasStarted,
+      blockReason: "LOCKED",
+    };
+  }
+
+  if (hasAdminOverride) {
+    return {
+      canEditDetails: true,
+      canReschedule,
+      isLocked: false,
+      hasStarted,
+      blockReason: null,
+    };
+  }
+
+  if (hasStarted) {
+    return {
+      canEditDetails: false,
+      canReschedule,
+      isLocked: false,
+      hasStarted: true,
+      blockReason: "STARTED",
+    };
+  }
+
+  return {
+    canEditDetails: hasEditScope,
+    canReschedule: false,
+    isLocked: false,
+    hasStarted: false,
+    blockReason: hasEditScope ? null : "NO_PERMISSION",
+  };
 }
 
 export function canEditMeetingRecord(
   meeting: MeetingListItem | MeetingDetail,
   user: User | null,
-  hasPerm: (perm: string) => boolean
+  hasPerm: (perm: string) => boolean,
+  nowMs: number = Date.now()
 ): boolean {
-  if (hasPerm("ADMIN_OVERRIDE")) return true;
-  if (isLockedMeeting(meeting.status)) return false;
-  if (hasMeetingStarted(meeting)) return false;
-  if (hasPerm("meetings:edit:all")) return true;
-  if (hasPerm("meetings:edit:dept") && user?.department?.id && user.department.id === meeting.department?.id) {
-    return true;
-  }
-  if (hasPerm("meetings:edit:own") && user?.id && user.id === meeting.organizer?.id) {
-    return true;
-  }
-  return false;
+  return getMeetingEditAccess({ meeting, user, hasPerm, nowMs }).canEditDetails;
 }
 
 export function canManageMeetingWorkflow(
-  meeting: MeetingDetail | null,
+  meeting: MeetingListItem | MeetingDetail | null,
   user: User | null,
   hasPerm: (perm: string) => boolean
 ): boolean {
@@ -65,6 +183,59 @@ export function canManageMeetingWorkflow(
   }
   if (hasPerm("meetings:edit:own") && user.id === meeting.organizer?.id) return true;
   return false;
+}
+
+/**
+ * Check whether the user can initiate or resend participant digital signature requests,
+ * aligned with backend workflow.service.ts requestSignatures authorization.
+ */
+export function canRequestMeetingSignatures({
+  meeting,
+  user,
+  hasPerm,
+}: {
+  meeting: MeetingDetail | null;
+  user: User | null;
+  hasPerm: (perm: string) => boolean;
+}): boolean {
+  if (!meeting) return false;
+  if (
+    !["SCHEDULED", "IN_PROGRESS", "COMPLETED", "PENDING_SIGNATURES"].includes(
+      meeting.status
+    )
+  ) {
+    return false;
+  }
+  const isOrganizer = Boolean(
+    user?.id && meeting.organizer?.id && user.id === meeting.organizer.id
+  );
+  return (
+    hasPerm("ADMIN_OVERRIDE") ||
+    isOrganizer ||
+    hasPerm("meetings:approve") ||
+    canManageMeetingWorkflow(meeting, user, hasPerm)
+  );
+}
+
+/**
+ * Check whether the quick "Complete Meeting" action should appear in session controls.
+ */
+export function canShowCompleteMeeting({
+  meeting,
+  user,
+  hasPerm,
+  hasContent,
+}: {
+  meeting: MeetingDetail | null;
+  user: User | null;
+  hasPerm: (perm: string) => boolean;
+  hasContent: boolean;
+}): boolean {
+  if (!meeting || !hasContent) return false;
+  if (!["SCHEDULED", "IN_PROGRESS"].includes(meeting.status)) return false;
+  return (
+    hasPerm("ADMIN_OVERRIDE") || canManageMeetingWorkflow(meeting, user, hasPerm)
+  );
 }
 
 export type AttendanceLockReason =

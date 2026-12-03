@@ -1,5 +1,12 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import * as Google from "expo-auth-session/providers/google";
 import * as WebBrowser from "expo-web-browser";
 import Svg, { Path } from "react-native-svg";
@@ -151,12 +158,16 @@ export function GoogleAuthButton({
   mode,
   departmentId,
   jobTitle,
+  appearance = "default",
+  label,
   onSuccess,
   onError,
 }: {
   mode: "signin" | "signup";
   departmentId?: string;
   jobTitle?: string;
+  appearance?: "default" | "loginSheet";
+  label?: string;
   onSuccess?: (
     isNewUser: boolean,
     isPending?: boolean,
@@ -241,19 +252,44 @@ export function GoogleAuthButton({
         />
       ) : null}
 
-      <Button
-        variant="secondary"
-        fullWidth
-        loading={loading}
-        onPress={handlePress}
-        icon={<GoogleLogo size={18} />}
-      >
-        {loading
-          ? "Authenticating with Google..."
-          : mode === "signup"
-            ? "Sign up with Google"
-            : "Sign in with Google"}
-      </Button>
+      {appearance === "loginSheet" ? (
+        <Pressable
+          onPress={handlePress}
+          disabled={loading}
+          accessibilityRole="button"
+          accessibilityLabel={
+            label || (mode === "signup" ? "Sign up with Google" : "Continue with Google")
+          }
+          style={({ pressed }) => [
+            styles.sheetBtn,
+            loading && styles.sheetBtnDisabled,
+            pressed && !loading && styles.sheetBtnPressed,
+          ]}
+        >
+          {loading ? (
+            <ActivityIndicator size="small" color={COLORS.brand} />
+          ) : (
+            <GoogleLogo size={18} />
+          )}
+          <Text style={styles.sheetBtnText} numberOfLines={1}>
+            {loading
+              ? "Authenticating with Google..."
+              : label || (mode === "signup" ? "Sign up with Google" : "Continue with Google")}
+          </Text>
+        </Pressable>
+      ) : (
+        <Button
+          variant="secondary"
+          fullWidth
+          loading={loading}
+          onPress={handlePress}
+          icon={<GoogleLogo size={18} />}
+        >
+          {loading
+            ? "Authenticating with Google..."
+            : label || (mode === "signup" ? "Sign up with Google" : "Sign in with Google")}
+        </Button>
+      )}
 
       <ModalSheet
         open={setupOpen}
@@ -401,5 +437,31 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.medium,
     fontSize: 13,
     color: COLORS.white,
+  },
+  sheetBtn: {
+    width: "100%",
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#BFC7C3",
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+  },
+  sheetBtnPressed: {
+    opacity: 0.88,
+    transform: [{ scale: 0.99 }],
+  },
+  sheetBtnDisabled: {
+    opacity: 0.55,
+  },
+  sheetBtnText: {
+    fontFamily: FONTS.medium,
+    fontSize: 14.5,
+    color: "#131D1B",
   },
 });

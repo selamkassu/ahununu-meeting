@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -17,18 +17,21 @@ import {
   Building2,
   Calendar,
   Clock,
+  Lock,
   Plus,
   Trash2,
   Users,
 } from "lucide-react-native";
 import { adminApi } from "../../../api/admin.api";
 import { meetingsApi } from "../../../api/meetings.api";
+import { formatMeetingStatusLabel } from "../../../components/meetings/MeetingStatusPicker";
 import { Button } from "../../../components/ui/Button";
 import { Card } from "../../../components/ui/Card";
 import { Field, Input } from "../../../components/ui/FormInput";
 import { ModalSheet } from "../../../components/ui/ModalSheet";
 import { SearchableUserSheet } from "../../../components/ui/SearchableUserSheet";
 import { useToast } from "../../../components/ui/Toast";
+import { useAuth } from "../../../context/AuthContext";
 import { COLORS, FONTS, RADII, SPACING } from "../../../theme/tokens";
 import type { Priority } from "../../../types";
 import {
@@ -36,6 +39,11 @@ import {
   getLocalDateString,
   timeToMinutes,
 } from "../../../utils/formatters";
+import {
+  getMeetingEditAccess,
+  type MeetingEditBlockReason,
+} from "../../../utils/permissions";
+import { useMeetingClock } from "../../../utils/useMeetingClock";
 
 const PRIORITIES: Priority[] = ["LOW", "MEDIUM", "HIGH", "CRITICAL"];
 
@@ -45,11 +53,39 @@ interface AgendaDraft {
   durationMin: string;
 }
 
+function getBlockedEditInfo(
+  status: string,
+  reason: MeetingEditBlockReason,
+  hasAdminOverride: boolean
+): { title: string; message: string } {
+  if (reason === "LOCKED") {
+    const label = formatMeetingStatusLabel(status);
+    return {
+      title: "Session Record Locked",
+      message: hasAdminOverride
+        ? `This meeting is locked (${label}). Unlock it from Meeting Details before editing meeting details.`
+        : `This meeting is locked (${label}) and cannot have its details edited.`,
+    };
+  }
+  if (reason === "STARTED") {
+    return {
+      title: "Meeting Already Started",
+      message:
+        "Editing created meeting details is only permitted before the meeting starts. This session is already in progress or its scheduled start time has passed.",
+    };
+  }
+  return {
+    title: "Editing Restricted",
+    message: "You do not have permission to edit this meeting's details.",
+  };
+}
+
 export default function MeetingCreateOrEditScreen() {
   const { id } = useLocalSearchParams<{ id?: string }>();
   const isEditing = Boolean(id);
   const queryClient = useQueryClient();
   const { showToast } = useToast();
+  const { user, hasPermission } = useAuth();
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -83,11 +119,42 @@ export default function MeetingCreateOrEditScreen() {
     queryFn: () => adminApi.listUsers(),
   });
 
-  const { data: existing, isLoading: loadingExisting } = useQuery({
+  const {
+    data: existing,
+    isLoading: loadingExisting,
+    error: existingError,
+  } = useQuery({
     queryKey: ["meeting", id],
     queryFn: () => meetingsApi.getById(id!),
     enabled: isEditing,
   });
+
+  const clockTargets = useMemo(() => (existing ? [existing] : []), [existing]);
+  const [nowMs, refreshNow] = useMeetingClock(clockTargets);
+  const hasAdminOverride = hasPermission("ADMIN_OVERRIDE");
+  const editAccess = useMemo(
+    () =>
+      getMeetingEditAccess({
+        meeting: existing,
+        user,
+        hasPerm: hasPermission,
+        nowMs,
+      }),
+    [existing, user, hasPermission, nowMs]
+  );
+  const isPostponed = existing?.status === "POSTPONED";
+  const isEditBlocked =
+    isEditing &&
+    Boolean(existing) &&
+    !(isPostponed ? editAccess.canReschedule : editAccess.canEditDetails);
+  const formDisabled = isEditBlocked || submitting;
+  const blockedInfo = existing
+    ? getBlockedEditInfo(
+        existing.status,
+        editAccess.blockReason,
+        hasAdminOverride
+      )
+    : null;
 
   useEffect(() => {
     if (!isEditing && departments.length > 0 && !departmentId) {
@@ -119,6 +186,28 @@ export default function MeetingCreateOrEditScreen() {
 
   const handleSubmit = async () => {
     setError(null);
+    if (isEditing && existing) {
+      const liveNow = refreshNow();
+      const liveAccess = getMeetingEditAccess({
+        meeting: existing,
+        user,
+        hasPerm: hasPermission,
+        nowMs: liveNow,
+      });
+      const liveAllowed =
+        existing.status === "POSTPONED"
+          ? liveAccess.canReschedule
+          : liveAccess.canEditDetails;
+      if (!liveAllowed) {
+        const info = getBlockedEditInfo(
+          existing.status,
+          liveAccess.blockReason,
+          hasAdminOverride
+        );
+        setError(info.message);
+        return;
+      }
+    }
     if (title.trim().length < 3) {
       setError("Meeting title must be at least 3 characters.");
       return;
@@ -153,6 +242,9 @@ export default function MeetingCreateOrEditScreen() {
           priority,
           departmentId,
           participantIds,
+          ...(existing?.status === "POSTPONED"
+            ? { status: "SCHEDULED", postponementReason: null }
+            : {}),
         });
         await queryClient.invalidateQueries({ queryKey: ["meeting", id] });
         await queryClient.invalidateQueries({ queryKey: ["meetings"] });
@@ -199,25 +291,62 @@ export default function MeetingCreateOrEditScreen() {
     );
   }
 
+  if (isEditing && (existingError || !existing)) {
+    return (
+      <View style={styles.container}>
+        <Stack.Screen options={{ title: "Edit Meeting" }} />
+        <View style={styles.content}>
+          <Card style={styles.card}>
+            <Text style={styles.blockedTitle}>Unable to Load Meeting</Text>
+            <Text style={styles.blockedBody}>
+              {(existingError as Error)?.message ||
+                "This meeting could not be loaded for editing."}
+            </Text>
+            <Button variant="secondary" fullWidth onPress={() => router.back()}>
+              Go Back
+            </Button>
+          </Card>
+        </View>
+      </View>
+    );
+  }
+
   return (
     <KeyboardAvoidingView
       style={styles.flex}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <Stack.Screen
-        options={{ title: isEditing ? "Edit Meeting" : "Schedule Meeting" }}
+        options={{
+          title: isEditing
+            ? existing?.status === "POSTPONED"
+              ? "Reschedule Meeting"
+              : "Edit Meeting"
+            : "Schedule Meeting",
+        }}
       />
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
       >
+        {isEditBlocked && blockedInfo ? (
+          <View style={styles.blockedBanner}>
+            <Lock size={16} color={COLORS.warningText} />
+            <View style={styles.flex}>
+              <Text style={styles.blockedTitle}>{blockedInfo.title}</Text>
+              <Text style={styles.blockedBody}>{blockedInfo.message}</Text>
+            </View>
+          </View>
+        ) : null}
+
         <Card style={styles.card}>
           <Field label="Meeting Title" required>
             <Input
               value={title}
               onChangeText={setTitle}
               placeholder="e.g. Q4 Fleet Dispatch Review"
+              editable={!formDisabled}
             />
           </Field>
 
@@ -227,13 +356,15 @@ export default function MeetingCreateOrEditScreen() {
               onChangeText={setDescription}
               placeholder="Objectives and context..."
               multiline
+              editable={!formDisabled}
             />
           </Field>
 
           <Field label="Department" required>
             <Pressable
               onPress={() => setDeptSheetOpen(true)}
-              style={styles.pickerBtn}
+              disabled={formDisabled}
+              style={[styles.pickerBtn, formDisabled && styles.disabledControl]}
             >
               <Building2 size={16} color={COLORS.inkMuted} />
               <Text style={styles.pickerText}>
@@ -245,7 +376,8 @@ export default function MeetingCreateOrEditScreen() {
           <Field label="Date" required>
             <Pressable
               onPress={() => setPickerMode("date")}
-              style={styles.pickerBtn}
+              disabled={formDisabled}
+              style={[styles.pickerBtn, formDisabled && styles.disabledControl]}
             >
               <Calendar size={16} color={COLORS.brand} />
               <Text style={styles.pickerText}>{getLocalDateString(dateObj)}</Text>
@@ -257,7 +389,8 @@ export default function MeetingCreateOrEditScreen() {
               <Field label="Start Time" required>
                 <Pressable
                   onPress={() => setPickerMode("start")}
-                  style={styles.pickerBtn}
+                  disabled={formDisabled}
+                  style={[styles.pickerBtn, formDisabled && styles.disabledControl]}
                 >
                   <Clock size={16} color={COLORS.inkMuted} />
                   <Text style={styles.pickerText}>{startTime}</Text>
@@ -268,7 +401,8 @@ export default function MeetingCreateOrEditScreen() {
               <Field label="End Time" required>
                 <Pressable
                   onPress={() => setPickerMode("end")}
-                  style={styles.pickerBtn}
+                  disabled={formDisabled}
+                  style={[styles.pickerBtn, formDisabled && styles.disabledControl]}
                 >
                   <Clock size={16} color={COLORS.inkMuted} />
                   <Text style={styles.pickerText}>{endTime}</Text>
@@ -285,7 +419,12 @@ export default function MeetingCreateOrEditScreen() {
                   <Pressable
                     key={p}
                     onPress={() => setPriority(p)}
-                    style={[styles.prioPill, active && styles.prioPillActive]}
+                    disabled={formDisabled}
+                    style={[
+                      styles.prioPill,
+                      active && styles.prioPillActive,
+                      formDisabled && styles.disabledControl,
+                    ]}
                   >
                     <Text
                       style={[
@@ -306,6 +445,7 @@ export default function MeetingCreateOrEditScreen() {
               value={location}
               onChangeText={setLocation}
               placeholder="e.g. Addis Ababa HQ · Room B"
+              editable={!formDisabled}
             />
           </Field>
 
@@ -315,13 +455,15 @@ export default function MeetingCreateOrEditScreen() {
               onChangeText={setOnlineLink}
               placeholder="https://meet.google.com/..."
               autoCapitalize="none"
+              editable={!formDisabled}
             />
           </Field>
 
           <Field label="Participants" required>
             <Pressable
               onPress={() => setUserSheetOpen(true)}
-              style={styles.pickerBtn}
+              disabled={formDisabled}
+              style={[styles.pickerBtn, formDisabled && styles.disabledControl]}
             >
               <Users size={16} color={COLORS.brand} />
               <Text style={styles.pickerText}>
@@ -415,14 +557,24 @@ export default function MeetingCreateOrEditScreen() {
           </View>
         ) : null}
 
-        <Button
-          variant="primary"
-          fullWidth
-          loading={submitting}
-          onPress={handleSubmit}
-        >
-          {isEditing ? "Save Meeting Changes" : "Schedule Meeting"}
-        </Button>
+        {isEditBlocked ? (
+          <Button
+            variant="secondary"
+            fullWidth
+            onPress={() => router.back()}
+          >
+            Go Back
+          </Button>
+        ) : (
+          <Button
+            variant="primary"
+            fullWidth
+            loading={submitting}
+            onPress={handleSubmit}
+          >
+            {isEditing ? "Save Meeting Changes" : "Schedule Meeting"}
+          </Button>
+        )}
       </ScrollView>
 
       {pickerMode && Platform.OS !== "web" ? (
@@ -611,4 +763,30 @@ const styles = StyleSheet.create({
   deptItemActive: { backgroundColor: COLORS.brandSoft, borderColor: COLORS.brand },
   deptName: { fontFamily: FONTS.medium, fontSize: 14, color: COLORS.ink },
   deptCode: { fontFamily: FONTS.mono, fontSize: 12, color: COLORS.inkMuted },
+  blockedBanner: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 10,
+    backgroundColor: COLORS.warningBg,
+    borderWidth: 1,
+    borderColor: COLORS.warningBorder,
+    borderRadius: RADII.md,
+    padding: SPACING.md,
+  },
+  blockedTitle: {
+    fontFamily: FONTS.bold,
+    fontSize: 13.5,
+    color: COLORS.warningText,
+  },
+  blockedBody: {
+    fontFamily: FONTS.regular,
+    fontSize: 12.5,
+    color: COLORS.warningText,
+    lineHeight: 18,
+    marginTop: 2,
+  },
+  disabledControl: {
+    opacity: 0.55,
+    backgroundColor: COLORS.surfaceSubtle,
+  },
 });

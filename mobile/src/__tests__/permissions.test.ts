@@ -6,6 +6,7 @@ import {
   checkPermission,
   getDefaultHomeRoute,
   getDefaultHomeRouteForUser,
+  getMeetingEditAccess,
   hasMeetingStarted,
   hasUserPermission,
   resolveNotificationLink,
@@ -44,7 +45,7 @@ describe("RBAC permissions & guards", () => {
     expect(checkPermission(["ADMIN_OVERRIDE"], "roles:delete")).toBe(true);
   });
 
-  it("blocks edits on locked or started meetings unless ADMIN_OVERRIDE", () => {
+  it("blocks started/locked edits for standard editors while allowing unlocked started edits for ADMIN_OVERRIDE", () => {
     const futureMeeting: MeetingListItem = {
       id: "m-1",
       code: "MTG-001",
@@ -64,6 +65,38 @@ describe("RBAC permissions & guards", () => {
       canEditMeetingRecord(futureMeeting, sampleUser, (p) => p === "meetings:edit:own")
     ).toBe(true);
 
+    // Past startTime while still SCHEDULED: blocked for organizer/manager, allowed for ADMIN_OVERRIDE
+    const pastStartMeeting: MeetingListItem = {
+      ...futureMeeting,
+      date: "2020-01-01T00:00:00.000Z",
+      startTime: "09:00",
+    };
+    expect(hasMeetingStarted(pastStartMeeting)).toBe(true);
+    expect(
+      canEditMeetingRecord(pastStartMeeting, sampleUser, (p) => p === "meetings:edit:all")
+    ).toBe(false);
+    expect(
+      canEditMeetingRecord(pastStartMeeting, sampleUser, (p) => p === "ADMIN_OVERRIDE")
+    ).toBe(true);
+
+    // IN_PROGRESS: blocked for non-ADMIN_OVERRIDE, allowed for ADMIN_OVERRIDE
+    const inProgressMeeting: MeetingListItem = { ...futureMeeting, status: "IN_PROGRESS" };
+    expect(hasMeetingStarted(inProgressMeeting)).toBe(true);
+    expect(
+      canEditMeetingRecord(inProgressMeeting, sampleUser, (p) => p === "meetings:edit:own")
+    ).toBe(false);
+    expect(
+      getMeetingEditAccess({
+        meeting: inProgressMeeting,
+        user: sampleUser,
+        hasPerm: (p) => p === "meetings:edit:all",
+      }).blockReason
+    ).toBe("STARTED");
+    expect(
+      canEditMeetingRecord(inProgressMeeting, sampleUser, (p) => p === "ADMIN_OVERRIDE")
+    ).toBe(true);
+
+    // Formally locked statuses require Unlock first (including ADMIN_OVERRIDE)
     const approvedMeeting: MeetingListItem = { ...futureMeeting, status: "APPROVED" };
     expect(hasMeetingStarted(approvedMeeting)).toBe(true);
     expect(
@@ -71,7 +104,24 @@ describe("RBAC permissions & guards", () => {
     ).toBe(false);
     expect(
       canEditMeetingRecord(approvedMeeting, sampleUser, (p) => p === "ADMIN_OVERRIDE")
-    ).toBe(true);
+    ).toBe(false);
+    expect(
+      getMeetingEditAccess({
+        meeting: approvedMeeting,
+        user: sampleUser,
+        hasPerm: (p) => p === "ADMIN_OVERRIDE",
+      }).blockReason
+    ).toBe("LOCKED");
+
+    // POSTPONED hides Edit Info but permits Reschedule
+    const postponedMeeting: MeetingListItem = { ...futureMeeting, status: "POSTPONED" };
+    const postponedAccess = getMeetingEditAccess({
+      meeting: postponedMeeting,
+      user: sampleUser,
+      hasPerm: (p) => p === "meetings:edit:own",
+    });
+    expect(postponedAccess.canEditDetails).toBe(false);
+    expect(postponedAccess.canReschedule).toBe(true);
   });
 
   it("checks action item assignee ownership for :own edits", () => {

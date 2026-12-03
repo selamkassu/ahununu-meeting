@@ -1,12 +1,15 @@
-import React, { useMemo, useState } from "react";
-import { Platform, StyleSheet, Text, View } from "react-native";
-import { WebView } from "react-native-webview";
+import React, { useEffect, useMemo, useState } from "react";
+import { Linking, Platform, StyleSheet, Text, View } from "react-native";
+import { WebView, type WebViewMessageEvent } from "react-native-webview";
+import { shareDataUriAttachment } from "../../lib/files";
 import { COLORS, FONTS } from "../../theme/tokens";
 import { isHtmlContent } from "../../utils/formatters";
+import { useToast } from "../ui/Toast";
+import { ensureWebProseStyles, PROSE_CSS } from "./richTextShared";
 
 /**
- * Renders either plain text or HTML recorded by the web RichTextEditor
- * using the exact .prose-content styling from frontend/src/index.css.
+ * Renders plain text or rich HTML created by either the web portal or mobile
+ * RichTextEditor using exact .prose-content rules across Native and Expo Web.
  */
 export function RichTextViewer({
   content,
@@ -15,12 +18,20 @@ export function RichTextViewer({
   content?: string | null;
   minHeight?: number;
 }) {
+  const { showToast } = useToast();
   const [height, setHeight] = useState(minHeight);
+  const isWeb = Platform.OS === "web";
 
   const isHtml = useMemo(() => isHtmlContent(content), [content]);
 
+  useEffect(() => {
+    if (isWeb && isHtml) {
+      ensureWebProseStyles();
+    }
+  }, [isWeb, isHtml]);
+
   const htmlDoc = useMemo(() => {
-    if (!content || !isHtml) return "";
+    if (!content || !isHtml || isWeb) return "";
     return `<!DOCTYPE html>
 <html>
 <head>
@@ -31,70 +42,54 @@ export function RichTextViewer({
     margin: 0;
     padding: 0;
     font-family: -apple-system, Roboto, sans-serif;
-    font-size: 14px;
-    line-height: 1.55;
-    color: #3B5166;
     background: transparent;
-    word-wrap: break-word;
   }
-  h1 { font-size: 18px; font-weight: 700; color: #16202A; margin: 10px 0 4px; }
-  h2 { font-size: 16px; font-weight: 600; color: #16202A; margin: 8px 0 4px; }
-  h3 { font-size: 14.5px; font-weight: 600; color: #16202A; margin: 6px 0 4px; }
-  p { margin: 4px 0; }
-  ul, ol { padding-left: 20px; margin: 4px 0; }
-  li { margin: 2px 0; }
-  a { color: #0B7A6B; text-decoration: underline; }
-  blockquote {
-    border-left: 3px solid #0B7A6B;
-    padding-left: 10px;
-    margin: 6px 0;
-    font-style: italic;
-    color: #5B6B7A;
-  }
-  pre {
-    background: #F8FAFC;
-    border: 1px solid #E2E8F0;
-    border-radius: 6px;
-    padding: 8px;
-    overflow-x: auto;
-    font-family: monospace;
-    font-size: 12.5px;
-  }
-  code {
-    background: #F1F5F9;
-    padding: 2px 4px;
-    border-radius: 4px;
-    font-family: monospace;
-    font-size: 12.5px;
-  }
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    margin: 8px 0;
-    font-size: 12.5px;
-  }
-  th, td {
-    border: 1px solid #E4E7EC;
-    padding: 6px 8px;
-    text-align: left;
-  }
-  th { background: #F6F7F9; font-weight: 600; color: #28394A; }
-  img { max-width: 100%; height: auto; border-radius: 6px; }
+  .prose-content table { display: block; overflow-x: auto; }
+  ${PROSE_CSS}
 </style>
 </head>
 <body>
-  <div id="root">${content}</div>
+  <div id="root" class="prose-content">${content}</div>
   <script>
-    function reportHeight() {
-      var h = document.getElementById('root').scrollHeight;
-      window.ReactNativeWebView && window.ReactNativeWebView.postMessage(String(Math.max(h + 8, ${minHeight})));
-    }
-    window.addEventListener('load', reportHeight);
-    setTimeout(reportHeight, 120);
+    (function() {
+      var root = document.getElementById('root');
+      function reportHeight() {
+        var h = root ? root.scrollHeight : ${minHeight};
+        if (window.ReactNativeWebView) {
+          window.ReactNativeWebView.postMessage(JSON.stringify({
+            type: 'HEIGHT',
+            height: Math.max(h + 8, ${minHeight})
+          }));
+        }
+      }
+      window.addEventListener('load', reportHeight);
+      if (typeof ResizeObserver !== 'undefined' && root) {
+        new ResizeObserver(reportHeight).observe(root);
+      }
+      var imgs = root ? root.querySelectorAll('img') : [];
+      for (var i = 0; i < imgs.length; i++) {
+        imgs[i].addEventListener('load', reportHeight);
+      }
+      document.addEventListener('click', function(e) {
+        var anchor = e.target && e.target.closest ? e.target.closest('a') : null;
+        if (!anchor) return;
+        var href = anchor.getAttribute('href') || '';
+        if (!href) return;
+        e.preventDefault();
+        if (window.ReactNativeWebView) {
+          window.ReactNativeWebView.postMessage(JSON.stringify({
+            type: href.indexOf('data:') === 0 ? 'DOWNLOAD_DATA_URI' : 'OPEN_LINK',
+            href: href,
+            fileName: anchor.getAttribute('download') || 'attachment'
+          }));
+        }
+      });
+      setTimeout(reportHeight, 120);
+    })();
   </script>
 </body>
 </html>`;
-  }, [content, isHtml, minHeight]);
+  }, [content, isHtml, isWeb, minHeight]);
 
   if (!content || !content.trim()) return null;
 
@@ -102,23 +97,51 @@ export function RichTextViewer({
     return <Text style={styles.plainText}>{content}</Text>;
   }
 
-  if (Platform.OS === "web") {
+  if (isWeb) {
     return (
-      <View style={{ minHeight: Math.max(height, 120) }}>
-        {React.createElement("iframe", {
-          srcDoc: htmlDoc,
-          sandbox: "allow-same-origin",
-          title: "Minutes content",
+      <View style={styles.webWrap}>
+        {React.createElement("div", {
+          className: "prose-content ahununu-viewer-prose",
+          dangerouslySetInnerHTML: { __html: content },
+          onClick: (e: React.MouseEvent<HTMLDivElement>) => {
+            const target = e.target as HTMLElement | null;
+            const anchor = target?.closest?.("a") as HTMLAnchorElement | null;
+            if (!anchor) return;
+            const href = anchor.getAttribute("href") || "";
+            if (href && !anchor.hasAttribute("download") && !href.startsWith("data:")) {
+              anchor.setAttribute("target", "_blank");
+              anchor.setAttribute("rel", "noopener noreferrer");
+            }
+          },
           style: {
-            border: "none",
-            width: "100%",
-            minHeight: Math.max(height, 140),
-            backgroundColor: "transparent",
+            minHeight,
           },
         })}
       </View>
     );
   }
+
+  const handleNativeMessage = (e: WebViewMessageEvent) => {
+    try {
+      const msg = JSON.parse(e.nativeEvent.data);
+      if (msg?.type === "HEIGHT" && typeof msg.height === "number" && msg.height > 20) {
+        setHeight(msg.height);
+      } else if (msg?.type === "OPEN_LINK" && msg.href) {
+        Linking.openURL(String(msg.href)).catch(() =>
+          showToast("Could not open link.", "error")
+        );
+      } else if (msg?.type === "DOWNLOAD_DATA_URI" && msg.href) {
+        shareDataUriAttachment(String(msg.href), String(msg.fileName || "attachment")).catch(
+          (err: any) => showToast(err?.message || "Failed to open attachment.", "error")
+        );
+      }
+    } catch {
+      const parsed = Number(e.nativeEvent.data);
+      if (!Number.isNaN(parsed) && parsed > 20) {
+        setHeight(parsed);
+      }
+    }
+  };
 
   return (
     <View style={{ height }}>
@@ -127,12 +150,14 @@ export function RichTextViewer({
         source={{ html: htmlDoc }}
         scrollEnabled={false}
         style={styles.webView}
-        onMessage={(e) => {
-          const parsed = Number(e.nativeEvent.data);
-          if (!Number.isNaN(parsed) && parsed > 20) {
-            setHeight(parsed);
+        onShouldStartLoadWithRequest={(req) => {
+          if (req.url === "about:blank" || req.url.startsWith("data:")) {
+            return true;
           }
+          Linking.openURL(req.url).catch(() => {});
+          return false;
         }}
+        onMessage={handleNativeMessage}
       />
     </View>
   );
@@ -144,6 +169,9 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     color: COLORS.inkBody,
     lineHeight: 20,
+  },
+  webWrap: {
+    width: "100%",
   },
   webView: {
     backgroundColor: "transparent",

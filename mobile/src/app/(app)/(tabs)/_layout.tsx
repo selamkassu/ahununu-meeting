@@ -1,23 +1,41 @@
 import React from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Tabs, router } from "expo-router";
 import {
   Bell,
   Calendar,
-  CalendarDays,
-  LayoutDashboard,
+  LayoutGrid,
   ListChecks,
   Menu,
+  Users,
 } from "lucide-react-native";
 import { Avatar } from "../../../components/ui/Avatar";
 import { useAuth } from "../../../context/AuthContext";
 import { useNotifications } from "../../../context/NotificationContext";
 import { COLORS, FONTS } from "../../../theme/tokens";
 
-function HeaderRightActions() {
+const TAB_PALETTE = {
+  surface: "#FFFFFF",
+  canvasChip: "#F6F4EE",
+  border: "#E5E2D9",
+  headerBorder: "#EEECE4",
+  brand: "#0B7A6B",
+  ink: "#131D1B",
+  muted: "#66706D",
+  badgeRed: "#B3392F",
+  avatarPurple: "#6D4C9F",
+} as const;
+
+export function HeaderRightActions() {
   const { user, hasPermission } = useAuth();
   const { unreadCount } = useNotifications();
   const displayCount = unreadCount > 99 ? "99+" : String(unreadCount);
+  const avatarInitial = (user?.name?.trim()[0] || "U").toUpperCase();
+  const useSoftPurple =
+    !user?.avatarColor ||
+    ["#7C3AED", "#6B4E9B", "#6B21A8"].includes(user.avatarColor.toUpperCase());
+  const avatarBg = useSoftPurple ? TAB_PALETTE.avatarPurple : user.avatarColor;
 
   return (
     <View style={styles.headerRight}>
@@ -28,7 +46,7 @@ function HeaderRightActions() {
           style={styles.bellBtn}
           accessibilityLabel="Notifications"
         >
-          <Bell size={20} color={COLORS.inkSecondary} />
+          <Bell size={18} color={TAB_PALETTE.ink} />
           {unreadCount > 0 ? (
             <View style={styles.badge}>
               <Text style={styles.badgeText}>{displayCount}</Text>
@@ -42,48 +60,77 @@ function HeaderRightActions() {
         hitSlop={8}
         accessibilityLabel="My Profile"
       >
-        <Avatar
-          name={user?.name || "U"}
-          color={user?.avatarColor}
-          url={user?.avatarUrl}
-          size="sm"
-        />
+        {user?.avatarUrl ? (
+          <Avatar
+            name={user?.name || "U"}
+            color={avatarBg}
+            url={user.avatarUrl}
+            size="md"
+          />
+        ) : (
+          <View
+            style={[
+              styles.headerAvatar,
+              { backgroundColor: avatarBg || TAB_PALETTE.avatarPurple },
+            ]}
+          >
+            <Text style={styles.headerAvatarInitial}>{avatarInitial}</Text>
+          </View>
+        )}
       </Pressable>
     </View>
   );
 }
 
 export default function TabsLayout() {
+  const insets = useSafeAreaInsets();
   const { hasPermission } = useAuth();
   const { pendingApprovalsCount } = useNotifications();
 
   const canDashboard = hasPermission("dashboard:view");
   const canMeetings = hasPermission("meetings:view");
   const canActionItems = hasPermission("action_items:view");
+  const bottomPad = Math.max(insets.bottom, 8);
 
   return (
     <Tabs
       screenOptions={{
-        tabBarActiveTintColor: COLORS.brand,
-        tabBarInactiveTintColor: COLORS.inkMuted,
+        tabBarActiveTintColor: TAB_PALETTE.brand,
+        tabBarInactiveTintColor: TAB_PALETTE.muted,
         tabBarStyle: {
-          backgroundColor: COLORS.surface,
-          borderTopColor: COLORS.border,
-          height: 62,
-          paddingBottom: 8,
+          backgroundColor: TAB_PALETTE.surface,
+          borderTopColor: TAB_PALETTE.border,
+          borderTopWidth: 1,
+          height: 56 + bottomPad,
+          paddingBottom: bottomPad,
           paddingTop: 6,
+          elevation: 0,
+          shadowOpacity: 0,
         },
         tabBarLabelStyle: {
           fontFamily: FONTS.medium,
           fontSize: 11,
         },
+        headerTitleAlign: "left",
         headerStyle: {
-          backgroundColor: COLORS.surface,
+          backgroundColor: TAB_PALETTE.surface,
+          borderBottomWidth: 1,
+          borderBottomColor: TAB_PALETTE.headerBorder,
+          height: 62 + insets.top,
+        },
+        headerRightContainerStyle: {
+          overflow: "visible",
+          paddingTop: 4,
+          paddingBottom: 2,
+          paddingRight: 0,
+          alignItems: "center",
+          justifyContent: "flex-end",
         },
         headerTitleStyle: {
           fontFamily: FONTS.bold,
-          fontSize: 17,
-          color: COLORS.ink,
+          fontSize: 22,
+          letterSpacing: -0.3,
+          color: TAB_PALETTE.ink,
         },
         headerShadowVisible: false,
         headerRight: () => <HeaderRightActions />,
@@ -94,9 +141,7 @@ export default function TabsLayout() {
         options={{
           title: "Dashboard",
           href: canDashboard ? undefined : null,
-          tabBarIcon: ({ color, size }) => (
-            <LayoutDashboard size={size} color={color} />
-          ),
+          tabBarIcon: ({ color }) => <LayoutGrid size={21} color={color} />,
         }}
       />
       <Tabs.Screen
@@ -104,9 +149,7 @@ export default function TabsLayout() {
         options={{
           title: "Meetings",
           href: canMeetings ? undefined : null,
-          tabBarIcon: ({ color, size }) => (
-            <CalendarDays size={size} color={color} />
-          ),
+          tabBarIcon: ({ color }) => <Users size={21} color={color} />,
         }}
       />
       <Tabs.Screen
@@ -114,9 +157,7 @@ export default function TabsLayout() {
         options={{
           title: "Actions",
           href: canActionItems ? undefined : null,
-          tabBarIcon: ({ color, size }) => (
-            <ListChecks size={size} color={color} />
-          ),
+          tabBarIcon: ({ color }) => <ListChecks size={21} color={color} />,
         }}
       />
       <Tabs.Screen
@@ -124,9 +165,7 @@ export default function TabsLayout() {
         options={{
           title: "Calendar",
           href: canMeetings ? undefined : null,
-          tabBarIcon: ({ color, size }) => (
-            <Calendar size={size} color={color} />
-          ),
+          tabBarIcon: ({ color }) => <Calendar size={21} color={color} />,
         }}
       />
       <Tabs.Screen
@@ -136,11 +175,11 @@ export default function TabsLayout() {
           tabBarBadge:
             pendingApprovalsCount > 0 ? pendingApprovalsCount : undefined,
           tabBarBadgeStyle: {
-            backgroundColor: COLORS.warning,
+            backgroundColor: TAB_PALETTE.badgeRed,
             color: COLORS.white,
             fontSize: 10,
           },
-          tabBarIcon: ({ color, size }) => <Menu size={size} color={color} />,
+          tabBarIcon: ({ color }) => <Menu size={21} color={color} />,
         }}
       />
     </Tabs>
@@ -151,30 +190,53 @@ const styles = StyleSheet.create({
   headerRight: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: 10,
     marginRight: 16,
+    paddingRight: 0,
+    paddingTop: 4,
+    paddingBottom: 2,
+    overflow: "visible",
   },
   bellBtn: {
     position: "relative",
-    padding: 4,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: TAB_PALETTE.canvasChip,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "visible",
   },
   badge: {
     position: "absolute",
     top: -2,
-    right: -4,
-    minWidth: 17,
-    height: 17,
+    right: -2,
+    minWidth: 18,
+    height: 18,
     borderRadius: 9,
-    backgroundColor: COLORS.danger,
+    backgroundColor: TAB_PALETTE.badgeRed,
     borderWidth: 1.5,
-    borderColor: COLORS.surface,
+    borderColor: TAB_PALETTE.surface,
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: 3,
+    paddingHorizontal: 4,
+    zIndex: 2,
   },
   badgeText: {
     fontFamily: FONTS.bold,
     fontSize: 9.5,
+    color: COLORS.white,
+  },
+  headerAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  headerAvatarInitial: {
+    fontFamily: FONTS.bold,
+    fontSize: 15,
     color: COLORS.white,
   },
 });

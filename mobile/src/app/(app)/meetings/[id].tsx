@@ -20,6 +20,7 @@ import {
   MapPin,
   Pencil,
   Play,
+  Printer,
   ShieldCheck,
   Signature,
   Unlock,
@@ -37,6 +38,11 @@ import {
   MinutesTab,
   ParticipantsTab,
 } from "../../../components/meetings/MeetingDetailTabs";
+import {
+  formatMeetingStatusLabel,
+  MeetingStatusSheet,
+  MeetingStatusTrigger,
+} from "../../../components/meetings/MeetingStatusPicker";
 import { ParticipantSigningModal } from "../../../components/meetings/ParticipantSigningModal";
 import { Avatar } from "../../../components/ui/Avatar";
 import {
@@ -55,12 +61,16 @@ import { useToast } from "../../../components/ui/Toast";
 import { useAuth } from "../../../context/AuthContext";
 import { useNotifications } from "../../../context/NotificationContext";
 import { COLORS, FONTS, RADII, SPACING } from "../../../theme/tokens";
-import { isLockedMeeting, type MeetingDetail } from "../../../types";
+import { isLockedMeeting, type MeetingDetail, type MeetingStatus } from "../../../types";
+import { exportMeetingMinutesPdf } from "../../../utils/exportReport";
 import { formatFullDate, stripHtml } from "../../../utils/formatters";
 import {
   canEditMeetingRecord,
   canManageMeetingWorkflow,
+  canRequestMeetingSignatures,
+  canShowCompleteMeeting,
 } from "../../../utils/permissions";
+import { useMeetingClock } from "../../../utils/useMeetingClock";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -115,6 +125,7 @@ function MeetingDetailContent() {
   const [unlockModalOpen, setUnlockModalOpen] = useState(false);
   const [unlockTargetStatus, setUnlockTargetStatus] = useState("IN_PROGRESS");
   const [unlockReason, setUnlockReason] = useState("");
+  const [statusSheetOpen, setStatusSheetOpen] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
 
   const {
@@ -129,7 +140,11 @@ function MeetingDetailContent() {
     enabled: Boolean(id),
   });
 
+  const clockTargets = useMemo(() => (meeting ? [meeting] : []), [meeting]);
+  const [nowMs, refreshNow] = useMeetingClock(clockTargets);
+
   const reloadAll = async () => {
+    refreshNow();
     await Promise.all([
       refetch(),
       queryClient.invalidateQueries({ queryKey: ["meetings"] }),
@@ -140,7 +155,9 @@ function MeetingDetailContent() {
   const hasAdminOverride = hasPermission("ADMIN_OVERRIDE");
   const isLocked = isLockedMeeting(meeting?.status);
   const canManage = canManageMeetingWorkflow(meeting ?? null, user, hasPermission);
-  const canEditInfo = meeting ? canEditMeetingRecord(meeting, user, hasPermission) : false;
+  const canEditInfo = meeting
+    ? canEditMeetingRecord(meeting, user, hasPermission, nowMs)
+    : false;
 
   const hasContentForCompletion = useMemo(() => {
     if (!meeting) return false;
@@ -187,6 +204,41 @@ function MeetingDetailContent() {
           hasAdminOverride))
   );
 
+  const canRequestSignatures = canRequestMeetingSignatures({
+    meeting: meeting ?? null,
+    user,
+    hasPerm: hasPermission,
+  });
+
+  const canShowComplete = canShowCompleteMeeting({
+    meeting: meeting ?? null,
+    user,
+    hasPerm: hasPermission,
+    hasContent: hasContentForCompletion,
+  });
+
+  const canShowEditInfo = Boolean(
+    meeting && canEditInfo && meeting.status !== "POSTPONED"
+  );
+
+  const handleEditInfoPress = async () => {
+    if (!meeting) return;
+    const liveNow = refreshNow();
+    if (!canEditMeetingRecord(meeting, user, hasPermission, liveNow)) {
+      await alert({
+        title: isLockedMeeting(meeting.status)
+          ? "Meeting is Locked"
+          : "Meeting Already Started",
+        message: isLockedMeeting(meeting.status)
+          ? `This meeting is locked (${formatMeetingStatusLabel(meeting.status)}). It must be unlocked first before editing details.`
+          : "Editing created meeting details is only permitted before the meeting starts.",
+        tone: "warning",
+      });
+      return;
+    }
+    router.push(`/(app)/meetings/create?id=${meeting.id}` as any);
+  };
+
   const handleInvitation = async (
     status: "ACCEPTED" | "REJECTED",
     reason?: string
@@ -219,8 +271,8 @@ function MeetingDetailContent() {
     if (!meeting) return;
     setBusyAction(true);
     try {
-      await meetingsApi.update(meeting.id, { status: "IN_PROGRESS" });
-      await reloadAll();
+      const updated = await meetingsApi.update(meeting.id, { status: "IN_PROGRESS" });
+      updateCachedMeeting(updated);
       showToast("Meeting is now In Progress.", "success");
     } catch (err: any) {
       showToast(err?.message || "Could not start meeting.", "error");
@@ -242,8 +294,8 @@ function MeetingDetailContent() {
     }
     setBusyAction(true);
     try {
-      await meetingsApi.complete(meeting.id);
-      await reloadAll();
+      const updated = await meetingsApi.complete(meeting.id);
+      updateCachedMeeting(updated);
       showToast("Meeting marked Completed.", "success");
     } catch (err: any) {
       showToast(err?.message || "Could not complete meeting.", "error");
@@ -253,24 +305,35 @@ function MeetingDetailContent() {
   };
 
   const handleRequestSignatures = async () => {
-    if (!meeting) return;
+    if (!meeting || busyAction) return;
     if (!hasContentForCompletion) {
       await alert({
         title: "Meeting Content Required",
         message:
-          "Complete at least one of Meeting Summary, Action Items, or Decisions before requesting signatures.",
+          "Please complete at least one of the following: Meeting Summary, Action Items, or Decisions before submitting for approval.",
         tone: "warning",
+        confirmLabel: "Understood",
       });
       return;
     }
+    const wasPending = meeting.status === "PENDING_SIGNATURES";
     setBusyAction(true);
     try {
-      await meetingsApi.requestSignatures(meeting.id);
-      await reloadAll();
+      const updated = await meetingsApi.requestSignatures(meeting.id);
+      updateCachedMeeting(updated);
       refreshNotifications().catch(() => {});
-      showToast("Digital signature collection initiated.", "success");
+      showToast(
+        wasPending
+          ? "Signature requests resent to unsigned participants."
+          : "Digital signature collection initiated.",
+        "success"
+      );
     } catch (err: any) {
-      showToast(err?.message || "Failed to request signatures.", "error");
+      await alert({
+        title: "Signature Initiation Failed",
+        message: err?.message || "Failed to request signatures.",
+        tone: "danger",
+      });
     } finally {
       setBusyAction(false);
     }
@@ -280,12 +343,13 @@ function MeetingDetailContent() {
     if (!meeting) return;
     setBusyAction(true);
     try {
-      await meetingsApi.update(meeting.id, {
+      const updated = await meetingsApi.update(meeting.id, {
         status: "POSTPONED",
         postponementReason: postponeReason.trim() || null,
       });
       setPostponeModalOpen(false);
-      await reloadAll();
+      updateCachedMeeting(updated);
+      refreshNotifications().catch(() => {});
       showToast("Meeting postponed.", "info");
     } catch (err: any) {
       showToast(err?.message || "Failed to postpone meeting.", "error");
@@ -298,18 +362,94 @@ function MeetingDetailContent() {
     if (!meeting) return;
     const ok = await confirm({
       title: "Cancel Meeting",
-      message: "Cancel this meeting and notify all participants?",
+      message:
+        "Are you sure you want to cancel this meeting? All participants and the organizer will receive a cancellation notification.",
       tone: "danger",
-      confirmLabel: "Cancel Meeting",
+      confirmLabel: "Yes, Cancel Meeting",
+      cancelLabel: "Keep Meeting",
     });
     if (!ok) return;
     setBusyAction(true);
     try {
-      await meetingsApi.update(meeting.id, { status: "CANCELLED" });
-      await reloadAll();
+      const updated = await meetingsApi.update(meeting.id, { status: "CANCELLED" });
+      updateCachedMeeting(updated);
+      refreshNotifications().catch(() => {});
       showToast("Meeting cancelled.", "info");
     } catch (err: any) {
-      showToast(err?.message || "Failed to cancel meeting.", "error");
+      await alert({
+        title: "Status Update Error",
+        message: err?.message || "Failed to cancel meeting.",
+        tone: "danger",
+      });
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleStatusSelect = async (nextStatus: MeetingStatus) => {
+    if (!meeting || nextStatus === meeting.status || busyAction) return;
+
+    if (isLocked && !hasAdminOverride) {
+      await alert({
+        title: "Meeting is Locked",
+        message:
+          "This meeting is strictly read-only. It must be unlocked first by an administrator with ADMIN_OVERRIDE permission providing a reason before any status changes can be made.",
+        tone: "warning",
+      });
+      return;
+    }
+
+    if (nextStatus === "POSTPONED") {
+      setPostponeReason(meeting.postponementReason || "");
+      setPostponeModalOpen(true);
+      return;
+    }
+
+    if (nextStatus === "CANCELLED") {
+      await handleCancelMeeting();
+      return;
+    }
+
+    if (nextStatus === "COMPLETED" && !hasContentForCompletion) {
+      await alert({
+        title: "Completion Blocked",
+        message:
+          "To complete the meeting, at least one of the three sections (Meeting Summary, Decision, or Action Item) must contain content. Completing the meeting is blocked only if all three are empty at the same time.",
+        tone: "warning",
+        confirmLabel: "Understood",
+      });
+      return;
+    }
+
+    if (
+      (nextStatus === "READY_FOR_APPROVAL" || nextStatus === "PENDING_SIGNATURES") &&
+      !hasContentForCompletion
+    ) {
+      await alert({
+        title: "Meeting Content Required",
+        message:
+          "Please complete at least one of the following: Meeting Summary, Action Items, or Decisions before submitting for approval.",
+        tone: "warning",
+        confirmLabel: "Understood",
+      });
+      return;
+    }
+
+    setBusyAction(true);
+    try {
+      const updated = await meetingsApi.update(meeting.id, { status: nextStatus });
+      updateCachedMeeting(updated);
+      refreshNotifications().catch(() => {});
+      showToast(
+        `Status updated to ${formatMeetingStatusLabel(nextStatus)}.`,
+        "success"
+      );
+    } catch (err: any) {
+      await alert({
+        title: "Status Update Error",
+        message: err?.message || "Failed to update status.",
+        tone: "danger",
+      });
     } finally {
       setBusyAction(false);
     }
@@ -380,11 +520,11 @@ function MeetingDetailContent() {
         options={{
           title: meeting.code,
           headerRight: () =>
-            canEditInfo ? (
+            canShowEditInfo ? (
               <Pressable
-                onPress={() =>
-                  router.push(`/(app)/meetings/create?id=${meeting.id}` as any)
-                }
+                onPress={() => {
+                  void handleEditInfoPress();
+                }}
                 hitSlop={8}
               >
                 <Pencil size={18} color={COLORS.brand} />
@@ -392,6 +532,150 @@ function MeetingDetailContent() {
             ) : null,
         }}
       />
+
+      {/* Persistent Web-Parity Session Command Header */}
+      <View style={styles.commandHeader}>
+        <View style={styles.commandTopRow}>
+          <View style={styles.commandTitleCol}>
+            <View style={styles.badgeRow}>
+              <CodeChip>{meeting.code}</CodeChip>
+              <PriorityBadge priority={meeting.priority} />
+              {meeting.forceApproved ? <ForceApprovedBadge /> : null}
+            </View>
+            <Text style={styles.commandTitle} numberOfLines={2}>
+              {meeting.title}
+            </Text>
+          </View>
+          <MeetingStatusTrigger
+            status={meeting.status}
+            interactive={canManage}
+            locked={isLocked && !hasAdminOverride}
+            busy={busyAction}
+            onPress={() => setStatusSheetOpen(true)}
+          />
+        </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.commandActionsRow}
+        >
+          <Button
+            variant="secondary"
+            compact
+            onPress={() =>
+              exportMeetingMinutesPdf(meeting).catch((e) =>
+                showToast(e?.message || "Could not print minutes.", "error")
+              )
+            }
+            icon={<Printer size={13} color={COLORS.inkSecondary} />}
+          >
+            Print Minutes
+          </Button>
+
+          {canShowEditInfo ? (
+            <Button
+              variant="secondary"
+              compact
+              onPress={() => {
+                void handleEditInfoPress();
+              }}
+              icon={<Pencil size={13} color={COLORS.brand} />}
+            >
+              Edit Info
+            </Button>
+          ) : null}
+
+          {canManage && meeting.status === "SCHEDULED" ? (
+            <Button
+              variant="primary"
+              compact
+              loading={busyAction}
+              onPress={handleStartMeeting}
+              icon={<Play size={13} color={COLORS.white} />}
+            >
+              Start Meeting
+            </Button>
+          ) : null}
+
+          {isLocked && hasAdminOverride ? (
+            <Button
+              variant="warning"
+              compact
+              onPress={() => setUnlockModalOpen(true)}
+              icon={<Unlock size={13} color={COLORS.white} />}
+            >
+              Unlock
+            </Button>
+          ) : null}
+
+          {canManage &&
+          !isLocked &&
+          !["POSTPONED", "APPROVED", "CANCELLED"].includes(meeting.status) ? (
+            <Button
+              variant="secondary"
+              compact
+              onPress={() => {
+                setPostponeReason(meeting.postponementReason || "");
+                setPostponeModalOpen(true);
+              }}
+              icon={<CalendarClock size={13} color={COLORS.warning} />}
+            >
+              Postpone
+            </Button>
+          ) : null}
+
+          {canManage && !isLocked && meeting.status === "POSTPONED" ? (
+            <Button
+              variant="warning"
+              compact
+              onPress={() =>
+                router.push(`/(app)/meetings/create?id=${meeting.id}` as any)
+              }
+              icon={<CalendarClock size={13} color={COLORS.white} />}
+            >
+              Reschedule Meeting
+            </Button>
+          ) : null}
+
+          {canRequestSignatures ? (
+            <Button
+              variant="secondary"
+              compact
+              loading={busyAction}
+              onPress={handleRequestSignatures}
+              icon={<Signature size={13} color={COLORS.brand} />}
+            >
+              {meeting.status === "PENDING_SIGNATURES"
+                ? "Resend Signatures"
+                : "Request Signatures"}
+            </Button>
+          ) : null}
+
+          {canShowComplete ? (
+            <Button
+              variant="secondary"
+              compact
+              loading={busyAction}
+              onPress={handleCompleteMeeting}
+              icon={<CheckCircle2 size={13} color={COLORS.success} />}
+            >
+              Complete Meeting
+            </Button>
+          ) : null}
+
+          {canShowApprove ? (
+            <Button
+              variant="primary"
+              compact
+              onPress={() => setApproveModalOpen(true)}
+              icon={<ShieldCheck size={13} color={COLORS.white} />}
+            >
+              Approve Meeting
+            </Button>
+          ) : null}
+        </ScrollView>
+      </View>
 
       {/* Horizontal Sub-Tab Bar */}
       <View style={styles.tabStripWrap}>
@@ -430,6 +714,32 @@ function MeetingDetailContent() {
           />
         }
       >
+        {/* Postponed Meeting Banner */}
+        {meeting.status === "POSTPONED" ? (
+          <View style={styles.postponedBanner}>
+            <CalendarClock size={17} color={COLORS.warningText} />
+            <View style={styles.flex}>
+              <Text style={styles.postponedTitle}>Meeting Has Been Postponed</Text>
+              <Text style={styles.postponedSub}>
+                {meeting.postponementReason
+                  ? `Reason: ${meeting.postponementReason}`
+                  : "Scheduled session postponed. Reschedule to set a new date and time."}
+              </Text>
+            </View>
+            {canManage ? (
+              <Button
+                variant="warning"
+                compact
+                onPress={() =>
+                  router.push(`/(app)/meetings/create?id=${meeting.id}` as any)
+                }
+              >
+                Reschedule
+              </Button>
+            ) : null}
+          </View>
+        ) : null}
+
         {/* Lock Banner */}
         {isLocked ? (
           <View style={styles.lockBanner}>
@@ -585,8 +895,7 @@ function MeetingDetailContent() {
                   </Button>
                 ) : null}
 
-                {canManage &&
-                ["SCHEDULED", "IN_PROGRESS", "COMPLETED"].includes(meeting.status) ? (
+                {canRequestSignatures ? (
                   <Button
                     variant="primary"
                     compact
@@ -594,7 +903,9 @@ function MeetingDetailContent() {
                     onPress={handleRequestSignatures}
                     icon={<Signature size={14} color={COLORS.white} />}
                   >
-                    Request Signatures
+                    {meeting.status === "PENDING_SIGNATURES"
+                      ? "Resend Signatures"
+                      : "Request Signatures"}
                   </Button>
                 ) : null}
 
@@ -673,6 +984,17 @@ function MeetingDetailContent() {
             canManage={canManage}
             isLocked={isLocked && !hasAdminOverride}
             onReload={reloadAll}
+            canRequestSignatures={canRequestSignatures}
+            requestingSignatures={busyAction}
+            onRequestSignatures={handleRequestSignatures}
+            hasContentForCompletion={hasContentForCompletion}
+            isEligibleSigner={isEligibleSigner}
+            hasUserSigned={hasUserSigned}
+            signedCount={signedCount}
+            requiredSignersCount={requiredSignersCount}
+            onOpenSignModal={() => setSignModalOpen(true)}
+            canApprove={canShowApprove}
+            onOpenApproveModal={() => setApproveModalOpen(true)}
           />
         ) : tab === "decisions" ? (
           <DecisionsTab
@@ -705,6 +1027,13 @@ function MeetingDetailContent() {
           />
         )}
       </ScrollView>
+
+      <MeetingStatusSheet
+        open={statusSheetOpen}
+        currentStatus={meeting.status}
+        onClose={() => setStatusSheetOpen(false)}
+        onSelect={handleStatusSelect}
+      />
 
       <ParticipantSigningModal
         open={signModalOpen}
@@ -825,12 +1154,64 @@ export default function MeetingDetailScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  container: { flex: 1, backgroundColor: COLORS.canvas },
+  container: { flex: 1, minHeight: 0, backgroundColor: COLORS.canvas },
   center: { flex: 1, alignItems: "center", justifyContent: "center" },
   errorWrap: { flex: 1, justifyContent: "center", padding: SPACING.xl },
   errorCard: { padding: SPACING.xl, gap: SPACING.md, alignItems: "flex-start" },
   errorTitle: { fontFamily: FONTS.bold, fontSize: 16, color: COLORS.danger },
   errorMsg: { fontFamily: FONTS.regular, fontSize: 13, color: COLORS.inkBody },
+  commandHeader: {
+    backgroundColor: COLORS.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+    paddingHorizontal: SPACING.md,
+    paddingTop: SPACING.sm,
+    paddingBottom: SPACING.sm,
+    gap: 8,
+  },
+  commandTopRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  commandTitleCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+  },
+  commandTitle: {
+    fontFamily: FONTS.bold,
+    fontSize: 15.5,
+    color: COLORS.ink,
+    lineHeight: 20,
+  },
+  commandActionsRow: {
+    gap: 8,
+    paddingVertical: 2,
+    alignItems: "center",
+  },
+  postponedBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: COLORS.warningBg,
+    borderWidth: 1,
+    borderColor: COLORS.warningBorder,
+    borderRadius: RADII.lg,
+    padding: SPACING.md,
+  },
+  postponedTitle: {
+    fontFamily: FONTS.bold,
+    fontSize: 13,
+    color: COLORS.warningText,
+  },
+  postponedSub: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    color: COLORS.warningText,
+    marginTop: 2,
+  },
   tabStripWrap: {
     backgroundColor: COLORS.surface,
     borderBottomWidth: 1,

@@ -1,20 +1,26 @@
 import React, { useEffect, useState } from "react";
 import {
+  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
+  TextInput,
   View,
+  type TextInputProps,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import {
   AlertCircle,
   Building2,
   CheckCircle2,
   ChevronDown,
+  Eye,
+  EyeOff,
   Mail,
   Server,
   Sparkles,
@@ -23,9 +29,7 @@ import { authApi } from "../../api/auth.api";
 import { getApiBaseUrl, setRuntimeApiBaseUrl } from "../../api/client";
 import { GoogleAuthButton } from "../../components/auth/GoogleAuthButton";
 import { Button } from "../../components/ui/Button";
-import { Card } from "../../components/ui/Card";
-import { Field, Input, PasswordInput } from "../../components/ui/FormInput";
-import { Logo } from "../../components/ui/Logo";
+import { Field, Input } from "../../components/ui/FormInput";
 import { ModalSheet } from "../../components/ui/ModalSheet";
 import { useToast } from "../../components/ui/Toast";
 import { useAuth } from "../../context/AuthContext";
@@ -37,7 +41,104 @@ import {
   getDefaultHomeRouteForUser,
 } from "../../utils/permissions";
 
+const LOGIN_PALETTE = {
+  heroBg: "#08493F",
+  heroAccent: "#AED580",
+  sheetBg: "#F6F4EE",
+  inputBg: "#FFFFFF",
+  inputBorder: "#BFC7C3",
+  brandCta: "#0B7A6B",
+  inkDark: "#131D1B",
+  inkMuted: "#6E7774",
+  placeholder: "#737B78",
+} as const;
+
+function SheetField({
+  label,
+  children,
+}: {
+  label: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <View style={styles.fieldGroup}>
+      <Text style={styles.fieldLabel}>{label}</Text>
+      {children}
+    </View>
+  );
+}
+
+function SheetInput({
+  editable = true,
+  style,
+  ...props
+}: TextInputProps) {
+  return (
+    <TextInput
+      editable={editable}
+      placeholderTextColor={LOGIN_PALETTE.placeholder}
+      style={[styles.textInput, !editable && styles.textInputDisabled, style]}
+      {...props}
+    />
+  );
+}
+
+function SheetPasswordInput({
+  label,
+  value,
+  onChangeText,
+  placeholder,
+  editable = true,
+  autoComplete = "current-password",
+}: {
+  label: string;
+  value: string;
+  onChangeText: (value: string) => void;
+  placeholder: string;
+  editable?: boolean;
+  autoComplete?: TextInputProps["autoComplete"];
+}) {
+  const [visible, setVisible] = useState(false);
+
+  return (
+    <SheetField label={label}>
+      <View style={styles.passwordWrap}>
+        <TextInput
+          value={value}
+          onChangeText={onChangeText}
+          placeholder={placeholder}
+          placeholderTextColor={LOGIN_PALETTE.placeholder}
+          secureTextEntry={!visible}
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete={autoComplete}
+          editable={editable}
+          style={[
+            styles.textInput,
+            styles.passwordInput,
+            !editable && styles.textInputDisabled,
+          ]}
+        />
+        <Pressable
+          onPress={() => setVisible((prev) => !prev)}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel={visible ? "Hide password" : "Show password"}
+          style={styles.eyeButton}
+        >
+          {visible ? (
+            <EyeOff size={18} color={LOGIN_PALETTE.inkMuted} />
+          ) : (
+            <Eye size={18} color={LOGIN_PALETTE.inkMuted} />
+          )}
+        </Pressable>
+      </View>
+    </SheetField>
+  );
+}
+
 export default function LoginScreen() {
+  const insets = useSafeAreaInsets();
   const { login, register, hasPermission } = useAuth();
   const { showToast } = useToast();
 
@@ -82,7 +183,7 @@ export default function LoginScreen() {
       .then((list) => {
         if (Array.isArray(list)) setDepartments(list);
       })
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   const navigateHome = (authenticatedUser?: User | null) => {
@@ -138,7 +239,7 @@ export default function LoginScreen() {
       if (res?.isPending) {
         setPendingMessage(
           res.message ||
-            "Your registration was received and is pending administrator approval and role assignment."
+          "Your registration was received and is pending administrator approval and role assignment."
         );
         setPendingOpen(true);
         setActiveTab("signin");
@@ -162,7 +263,7 @@ export default function LoginScreen() {
     if (isPending) {
       setPendingMessage(
         message ||
-          "Your Google sign-up was received and is awaiting administrator approval and role assignment."
+        "Your Google sign-up was received and is awaiting administrator approval and role assignment."
       );
       setPendingOpen(true);
       setActiveTab("signin");
@@ -204,7 +305,7 @@ export default function LoginScreen() {
       const res = await authApi.forgotPassword(trimmed);
       setForgotSuccess(
         res?.message ||
-          "A password reset link has been sent to your work email. Check your inbox."
+        "A password reset link has been sent to your work email. Check your inbox."
       );
     } catch (err: any) {
       setForgotError(err?.message || "Failed to send password reset link.");
@@ -224,13 +325,21 @@ export default function LoginScreen() {
       .then((list) => {
         if (Array.isArray(list)) setDepartments(list);
       })
-      .catch(() => {});
+      .catch(() => { });
   };
 
   const selectedDept = departments.find((d) => d.id === regDepartmentId);
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <View style={styles.root}>
+      <StatusBar barStyle="light-content" />
+      <View
+        pointerEvents="none"
+        style={[
+          styles.heroTopBackdrop,
+          { height: Math.max(insets.top + 160, 220) },
+        ]}
+      />
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -238,267 +347,299 @@ export default function LoginScreen() {
         <ScrollView
           contentContainerStyle={styles.scroll}
           keyboardShouldPersistTaps="handled"
+          bounces={false}
+          showsVerticalScrollIndicator={false}
         >
-          <Card style={styles.card}>
-            {/* Brand Header */}
-            <View style={styles.brandBlock}>
-              <Logo size={46} withText textVariant="dark" />
-              <Text style={styles.portalDesc}>
-                Meeting Management & Executive Decision Portal
+          {/* Deep Pine Hero Header */}
+          <View
+            style={[
+              styles.hero,
+              { paddingTop: Math.max(insets.top, 18) + 26 },
+            ]}
+          >
+            <View style={styles.contentColumn}>
+              <Text style={styles.heroBrand}>Ahununu Logistics</Text>
+              <Text
+                style={styles.heroTitle}
+                accessibilityLabel="Meetings that end in decisions."
+              >
+                {"Meetings that end\nin decisions"}
+                <Text style={styles.heroDot}>.</Text>
               </Text>
             </View>
+          </View>
 
-            {/* Sign In / Sign Up Switcher */}
-            <View style={styles.tabBar}>
-              <Pressable
-                onPress={() => {
-                  setActiveTab("signin");
-                  setError(null);
-                  setSuggestSignUp(false);
-                }}
-                style={[styles.tabBtn, activeTab === "signin" && styles.tabBtnActive]}
-              >
-                <Text
-                  style={[
-                    styles.tabText,
-                    activeTab === "signin" && styles.tabTextActive,
-                  ]}
-                >
-                  Sign In
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  setActiveTab("signup");
-                  setError(null);
-                  setSuggestSignUp(false);
-                }}
-                style={[styles.tabBtn, activeTab === "signup" && styles.tabBtnActive]}
-              >
-                <Text
-                  style={[
-                    styles.tabText,
-                    activeTab === "signup" && styles.tabTextActive,
-                  ]}
-                >
-                  Sign Up
-                </Text>
-              </Pressable>
-            </View>
+          {/* Curved Warm Cream Sheet */}
+          <View
+            style={[
+              styles.sheet,
+              { paddingBottom: Math.max(insets.bottom, 20) + 18 },
+            ]}
+          >
+            <View style={[styles.contentColumn, styles.sheetInner]}>
+              {activeTab === "signin" ? (
+                <>
+                  <View style={styles.formStack}>
+                    <SheetField label="Work email">
+                      <SheetInput
+                        value={email}
+                        onChangeText={setEmail}
+                        placeholder="name@ahununulogistics.com"
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        keyboardType="email-address"
+                        autoComplete="email"
+                        editable={!submitting}
+                      />
+                    </SheetField>
 
-            {activeTab === "signin" ? (
-              <View style={styles.formStack}>
-                <GoogleAuthButton
-                  mode="signin"
-                  onSuccess={handleGoogleSuccess}
-                  onError={handleGoogleError}
-                />
-
-                <View style={styles.dividerRow}>
-                  <View style={styles.dividerLine} />
-                  <Text style={styles.dividerText}>or with work credentials</Text>
-                  <View style={styles.dividerLine} />
-                </View>
-
-                <Field label="Work Email or Username" required>
-                  <Input
-                    value={email}
-                    onChangeText={setEmail}
-                    placeholder="name@ahununulogistics.com"
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    keyboardType="email-address"
-                    editable={!submitting}
-                  />
-                </Field>
-
-                <Field label="Password" required>
-                  <PasswordInput
-                    value={password}
-                    onChangeText={setPassword}
-                    placeholder="Enter your password"
-                    editable={!submitting}
-                  />
-                </Field>
-
-                <View style={styles.forgotRow}>
-                  <Pressable onPress={openForgot} hitSlop={8}>
-                    <Text style={styles.linkText}>Forgot password?</Text>
-                  </Pressable>
-                </View>
-
-                {error ? (
-                  <View style={styles.errorStack}>
-                    <View style={styles.errorBanner}>
-                      <AlertCircle size={16} color={COLORS.danger} />
-                      <Text style={styles.errorBannerText}>{error}</Text>
+                    <View>
+                      <SheetPasswordInput
+                        label="Password"
+                        value={password}
+                        onChangeText={setPassword}
+                        placeholder="Enter your password"
+                        autoComplete="current-password"
+                        editable={!submitting}
+                      />
+                      <View style={styles.forgotRow}>
+                        <Pressable onPress={openForgot} hitSlop={8}>
+                          <Text style={styles.forgotLink}>Forgot password?</Text>
+                        </Pressable>
+                      </View>
                     </View>
-                    {suggestSignUp ? (
+
+                    {error ? (
+                      <View style={styles.errorStack}>
+                        <View style={styles.errorBanner}>
+                          <AlertCircle size={16} color={COLORS.danger} />
+                          <Text style={styles.errorBannerText}>{error}</Text>
+                        </View>
+                        {suggestSignUp ? (
+                          <Pressable
+                            onPress={() => {
+                              setActiveTab("signup");
+                              setError(null);
+                              setSuggestSignUp(false);
+                            }}
+                          >
+                            <Text style={styles.suggestLink}>
+                              Create a new account with Google
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                      </View>
+                    ) : null}
+
+                    <Pressable
+                      onPress={handleSignIn}
+                      disabled={submitting}
+                      accessibilityRole="button"
+                      accessibilityLabel="Sign In"
+                      style={({ pressed }) => [
+                        styles.primaryCta,
+                        submitting && styles.primaryCtaDisabled,
+                        pressed && !submitting && styles.primaryCtaPressed,
+                      ]}
+                    >
+                      {submitting ? (
+                        <ActivityIndicator size="small" color={COLORS.white} />
+                      ) : null}
+                      <Text style={styles.primaryCtaText}>Sign In</Text>
+                    </Pressable>
+
+                    <Text style={styles.orText}>or</Text>
+
+                    <GoogleAuthButton
+                      mode="signin"
+                      appearance="loginSheet"
+                      label="Continue with Google"
+                      onSuccess={handleGoogleSuccess}
+                      onError={handleGoogleError}
+                    />
+                  </View>
+
+                  <View style={styles.footerSection}>
+                    <View style={styles.footerPrompt}>
+                      <Text style={styles.footerMuted}>New here? </Text>
                       <Pressable
                         onPress={() => {
                           setActiveTab("signup");
                           setError(null);
                           setSuggestSignUp(false);
                         }}
+                        hitSlop={8}
                       >
-                        <Text style={styles.suggestLink}>
-                          Create a new account with Google
-                        </Text>
+                        <Text style={styles.footerBrandLink}>Sign Up</Text>
                       </Pressable>
+                    </View>
+
+                    <View style={styles.utilityLinks}>
+                      <Pressable
+                        onPress={() => router.push("/(auth)/reset-password")}
+                        hitSlop={8}
+                      >
+                        <Text style={styles.subtleAction}>Have a reset token?</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => {
+                          setServerUrlInput(getApiBaseUrl());
+                          setServerModalOpen(true);
+                        }}
+                        hitSlop={8}
+                        style={styles.serverBtn}
+                      >
+                        <Server size={12} color={LOGIN_PALETTE.inkMuted} />
+                        <Text style={styles.subtleAction}>Server URL</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                </>
+              ) : (
+                <>
+                  <View style={styles.formStack}>
+                    <View style={styles.signUpHeaderRow}>
+                      <Text style={styles.signUpTitle}>Create your account</Text>
+                      <Pressable
+                        onPress={() => {
+                          setActiveTab("signin");
+                          setError(null);
+                          setSuggestSignUp(false);
+                        }}
+                        hitSlop={8}
+                      >
+                        <Text style={styles.forgotLink}>Sign In</Text>
+                      </Pressable>
+                    </View>
+
+                    <SheetField label="Full Name">
+                      <SheetInput
+                        value={regName}
+                        onChangeText={setRegName}
+                        placeholder="e.g. Abebe Kebede"
+                        editable={!submitting}
+                      />
+                    </SheetField>
+
+                    <SheetField label="Work email">
+                      <SheetInput
+                        value={regEmail}
+                        onChangeText={setRegEmail}
+                        placeholder="name@ahununulogistics.com"
+                        autoCapitalize="none"
+                        autoCorrect={false}
+                        keyboardType="email-address"
+                        editable={!submitting}
+                      />
+                    </SheetField>
+
+                    <SheetPasswordInput
+                      label="Password (min. 6 characters)"
+                      value={regPassword}
+                      onChangeText={setRegPassword}
+                      placeholder="Create a secure password"
+                      autoComplete="new-password"
+                      editable={!submitting}
+                    />
+
+                    <SheetField label="Department (Optional)">
+                      <Pressable
+                        onPress={() => setDeptPickerOpen(true)}
+                        style={styles.selectBtn}
+                      >
+                        <Building2 size={16} color={LOGIN_PALETTE.inkMuted} />
+                        <Text
+                          style={[
+                            styles.selectText,
+                            !selectedDept && styles.selectPlaceholder,
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {selectedDept
+                            ? `${selectedDept.name} (${selectedDept.code})`
+                            : "Select department..."}
+                        </Text>
+                        <ChevronDown size={16} color={LOGIN_PALETTE.inkMuted} />
+                      </Pressable>
+                    </SheetField>
+
+                    <SheetField label="Job Title (Optional)">
+                      <SheetInput
+                        value={regJobTitle}
+                        onChangeText={setRegJobTitle}
+                        placeholder="e.g. Operations Officer"
+                        editable={!submitting}
+                      />
+                    </SheetField>
+
+                    {error ? (
+                      <View style={styles.errorBanner}>
+                        <AlertCircle size={16} color={COLORS.danger} />
+                        <Text style={styles.errorBannerText}>{error}</Text>
+                      </View>
                     ) : null}
-                  </View>
-                ) : null}
 
-                <Button
-                  variant="primary"
-                  fullWidth
-                  loading={submitting}
-                  onPress={handleSignIn}
-                >
-                  Sign In
-                </Button>
-
-                <View style={styles.footerPrompt}>
-                  <Text style={styles.footerMuted}>Need a portal account? </Text>
-                  <Pressable
-                    onPress={() => {
-                      setActiveTab("signup");
-                      setError(null);
-                      setSuggestSignUp(false);
-                    }}
-                  >
-                    <Text style={styles.linkText}>Sign up</Text>
-                  </Pressable>
-                </View>
-              </View>
-            ) : (
-              <View style={styles.formStack}>
-                <GoogleAuthButton
-                  mode="signup"
-                  departmentId={regDepartmentId || undefined}
-                  jobTitle={regJobTitle.trim() || undefined}
-                  onSuccess={handleGoogleSuccess}
-                  onError={handleGoogleError}
-                />
-
-                <View style={styles.dividerRow}>
-                  <View style={styles.dividerLine} />
-                  <Text style={styles.dividerText}>or register with work email</Text>
-                  <View style={styles.dividerLine} />
-                </View>
-
-                <Field label="Full Name" required>
-                  <Input
-                    value={regName}
-                    onChangeText={setRegName}
-                    placeholder="e.g. Abebe Kebede"
-                    editable={!submitting}
-                  />
-                </Field>
-
-                <Field label="Work Email Address" required>
-                  <Input
-                    value={regEmail}
-                    onChangeText={setRegEmail}
-                    placeholder="name@ahununulogistics.com"
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    keyboardType="email-address"
-                    editable={!submitting}
-                  />
-                </Field>
-
-                <Field label="Password (min. 6 characters)" required>
-                  <PasswordInput
-                    value={regPassword}
-                    onChangeText={setRegPassword}
-                    placeholder="Create a secure password"
-                    autoComplete="new-password"
-                    editable={!submitting}
-                  />
-                </Field>
-
-                <Field label="Department (Optional)">
-                  <Pressable
-                    onPress={() => setDeptPickerOpen(true)}
-                    style={styles.selectBtn}
-                  >
-                    <Building2 size={16} color={COLORS.inkMuted} />
-                    <Text
-                      style={[
-                        styles.selectText,
-                        !selectedDept && { color: COLORS.inkSubtle },
+                    <Pressable
+                      onPress={handleSignUp}
+                      disabled={submitting}
+                      accessibilityRole="button"
+                      accessibilityLabel="Create Account"
+                      style={({ pressed }) => [
+                        styles.primaryCta,
+                        submitting && styles.primaryCtaDisabled,
+                        pressed && !submitting && styles.primaryCtaPressed,
                       ]}
-                      numberOfLines={1}
                     >
-                      {selectedDept
-                        ? `${selectedDept.name} (${selectedDept.code})`
-                        : "Select department..."}
-                    </Text>
-                    <ChevronDown size={16} color={COLORS.inkMuted} />
-                  </Pressable>
-                </Field>
+                      {submitting ? (
+                        <ActivityIndicator size="small" color={COLORS.white} />
+                      ) : null}
+                      <Text style={styles.primaryCtaText}>Create Account</Text>
+                    </Pressable>
 
-                <Field label="Job Title (Optional)">
-                  <Input
-                    value={regJobTitle}
-                    onChangeText={setRegJobTitle}
-                    placeholder="e.g. Operations Officer"
-                    editable={!submitting}
-                  />
-                </Field>
+                    <Text style={styles.orText}>or</Text>
 
-                {error ? (
-                  <View style={styles.errorBanner}>
-                    <AlertCircle size={16} color={COLORS.danger} />
-                    <Text style={styles.errorBannerText}>{error}</Text>
+                    <GoogleAuthButton
+                      mode="signup"
+                      appearance="loginSheet"
+                      label="Continue with Google"
+                      departmentId={regDepartmentId || undefined}
+                      jobTitle={regJobTitle.trim() || undefined}
+                      onSuccess={handleGoogleSuccess}
+                      onError={handleGoogleError}
+                    />
                   </View>
-                ) : null}
 
-                <Button
-                  variant="primary"
-                  fullWidth
-                  loading={submitting}
-                  onPress={handleSignUp}
-                >
-                  Create Account
-                </Button>
+                  <View style={styles.footerSection}>
+                    <View style={styles.footerPrompt}>
+                      <Text style={styles.footerMuted}>Already registered? </Text>
+                      <Pressable
+                        onPress={() => {
+                          setActiveTab("signin");
+                          setError(null);
+                        }}
+                        hitSlop={8}
+                      >
+                        <Text style={styles.footerBrandLink}>Back to Sign In</Text>
+                      </Pressable>
+                    </View>
 
-                <View style={styles.footerPrompt}>
-                  <Text style={styles.footerMuted}>Already registered? </Text>
-                  <Pressable
-                    onPress={() => {
-                      setActiveTab("signin");
-                      setError(null);
-                    }}
-                  >
-                    <Text style={styles.linkText}>Sign in</Text>
-                  </Pressable>
-                </View>
-              </View>
-            )}
-          </Card>
-
-          {/* Auxiliary links */}
-          <View style={styles.bottomLinks}>
-            <Pressable
-              onPress={() => router.push("/(auth)/reset-password")}
-              hitSlop={8}
-            >
-              <Text style={styles.subtleAction}>Have a reset token?</Text>
-            </Pressable>
-            <Text style={styles.dot}>·</Text>
-            <Pressable
-              onPress={() => {
-                setServerUrlInput(getApiBaseUrl());
-                setServerModalOpen(true);
-              }}
-              hitSlop={8}
-              style={styles.serverBtn}
-            >
-              <Server size={12} color={COLORS.inkMuted} />
-              <Text style={styles.subtleAction}>Server URL</Text>
-            </Pressable>
+                    <View style={styles.utilityLinks}>
+                      <Pressable
+                        onPress={() => {
+                          setServerUrlInput(getApiBaseUrl());
+                          setServerModalOpen(true);
+                        }}
+                        hitSlop={8}
+                        style={styles.serverBtn}
+                      >
+                        <Server size={12} color={LOGIN_PALETTE.inkMuted} />
+                        <Text style={styles.subtleAction}>Server URL</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                </>
+              )}
+            </View>
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -671,93 +812,158 @@ export default function LoginScreen() {
           </Button>
         </View>
       </ModalSheet>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  safe: {
+  root: {
     flex: 1,
-    backgroundColor: COLORS.canvas,
+    backgroundColor: LOGIN_PALETTE.sheetBg,
+  },
+  heroTopBackdrop: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: LOGIN_PALETTE.heroBg,
   },
   scroll: {
     flexGrow: 1,
-    justifyContent: "center",
-    padding: SPACING.lg,
-    gap: SPACING.md,
   },
-  card: {
-    padding: SPACING.xl,
-    gap: SPACING.lg,
+  contentColumn: {
+    width: "100%",
+    maxWidth: 440,
+    alignSelf: "center",
   },
-  brandBlock: {
-    alignItems: "center",
-    gap: 6,
+  hero: {
+    width: "100%",
+    backgroundColor: LOGIN_PALETTE.heroBg,
+    paddingHorizontal: 24,
+    paddingBottom: 52,
   },
-  portalDesc: {
-    fontFamily: FONTS.regular,
-    fontSize: 12,
-    color: COLORS.inkMuted,
-    textAlign: "center",
-  },
-  tabBar: {
-    flexDirection: "row",
-    backgroundColor: COLORS.surfaceSubtle,
-    borderRadius: RADII.lg,
-    padding: 4,
-    gap: 4,
-  },
-  tabBtn: {
-    flex: 1,
-    paddingVertical: 9,
-    borderRadius: RADII.md,
-    alignItems: "center",
-  },
-  tabBtnActive: {
-    backgroundColor: COLORS.surface,
-    shadowColor: "#000",
-    shadowOpacity: 0.06,
-    shadowOffset: { width: 0, height: 1 },
-    shadowRadius: 3,
-    elevation: 1,
-  },
-  tabText: {
+  heroBrand: {
     fontFamily: FONTS.medium,
-    fontSize: 13,
-    color: COLORS.inkMuted,
+    fontSize: 13.5,
+    lineHeight: 18,
+    color: LOGIN_PALETTE.heroAccent,
+    marginBottom: 16,
   },
-  tabTextActive: {
+  heroTitle: {
     fontFamily: FONTS.bold,
-    color: COLORS.ink,
+    fontSize: 31,
+    lineHeight: 37,
+    letterSpacing: -0.6,
+    color: COLORS.white,
+  },
+  heroDot: {
+    color: LOGIN_PALETTE.heroAccent,
+  },
+  sheet: {
+    flexGrow: 1,
+    width: "100%",
+    marginTop: -26,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    backgroundColor: LOGIN_PALETTE.sheetBg,
+    paddingHorizontal: 24,
+    paddingTop: 28,
+  },
+  sheetInner: {
+    flexGrow: 1,
+    justifyContent: "space-between",
   },
   formStack: {
-    gap: SPACING.md,
+    gap: 16,
   },
-  dividerRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    marginVertical: 2,
+  fieldGroup: {
+    gap: 8,
   },
-  dividerLine: {
-    flex: 1,
-    height: 1,
-    backgroundColor: COLORS.border,
-  },
-  dividerText: {
+  fieldLabel: {
     fontFamily: FONTS.medium,
-    fontSize: 11,
-    color: COLORS.inkSubtle,
+    fontSize: 13.5,
+    lineHeight: 18,
+    color: LOGIN_PALETTE.inkDark,
+  },
+  textInput: {
+    height: 48,
+    backgroundColor: LOGIN_PALETTE.inputBg,
+    borderWidth: 1,
+    borderColor: LOGIN_PALETTE.inputBorder,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    fontFamily: FONTS.regular,
+    fontSize: 14.5,
+    color: LOGIN_PALETTE.inkDark,
+  },
+  textInputDisabled: {
+    backgroundColor: COLORS.surfaceSubtle,
+    color: LOGIN_PALETTE.inkMuted,
+  },
+  passwordWrap: {
+    position: "relative",
+    justifyContent: "center",
+  },
+  passwordInput: {
+    paddingRight: 44,
+  },
+  eyeButton: {
+    position: "absolute",
+    right: 12,
+    height: 48,
+    justifyContent: "center",
+    alignItems: "center",
   },
   forgotRow: {
     alignItems: "flex-end",
-    marginTop: -4,
+    marginTop: 10,
   },
-  linkText: {
+  forgotLink: {
     fontFamily: FONTS.medium,
-    fontSize: 12.5,
-    color: COLORS.brand,
+    fontSize: 13,
+    color: LOGIN_PALETTE.brandCta,
+  },
+  primaryCta: {
+    width: "100%",
+    height: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: LOGIN_PALETTE.brandCta,
+    borderRadius: 12,
+    marginTop: 2,
+  },
+  primaryCtaPressed: {
+    opacity: 0.9,
+    transform: [{ scale: 0.99 }],
+  },
+  primaryCtaDisabled: {
+    opacity: 0.55,
+  },
+  primaryCtaText: {
+    fontFamily: FONTS.bold,
+    fontSize: 15,
+    color: COLORS.white,
+  },
+  orText: {
+    fontFamily: FONTS.regular,
+    fontSize: 13,
+    color: LOGIN_PALETTE.inkMuted,
+    textAlign: "center",
+    marginVertical: 2,
+  },
+  signUpHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 4,
+  },
+  signUpTitle: {
+    fontFamily: FONTS.bold,
+    fontSize: 18,
+    color: LOGIN_PALETTE.inkDark,
   },
   errorStack: {
     gap: 6,
@@ -782,36 +988,64 @@ const styles = StyleSheet.create({
   suggestLink: {
     fontFamily: FONTS.bold,
     fontSize: 12.5,
-    color: COLORS.brand,
+    color: LOGIN_PALETTE.brandCta,
     textAlign: "center",
+  },
+  footerSection: {
+    paddingTop: 28,
+    gap: 12,
+    alignItems: "center",
   },
   footerPrompt: {
     flexDirection: "row",
     justifyContent: "center",
     alignItems: "center",
-    paddingTop: 4,
   },
   footerMuted: {
     fontFamily: FONTS.regular,
-    fontSize: 12.5,
-    color: COLORS.inkMuted,
+    fontSize: 13,
+    color: LOGIN_PALETTE.inkMuted,
+  },
+  footerBrandLink: {
+    fontFamily: FONTS.medium,
+    fontSize: 13,
+    color: LOGIN_PALETTE.brandCta,
+  },
+  utilityLinks: {
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 22,
+  },
+  subtleAction: {
+    fontFamily: FONTS.regular,
+    fontSize: 12,
+    color: LOGIN_PALETTE.inkMuted,
+  },
+  serverBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
   },
   selectBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    backgroundColor: COLORS.surface,
+    backgroundColor: LOGIN_PALETTE.inputBg,
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    borderRadius: RADII.md,
-    paddingHorizontal: SPACING.md,
-    minHeight: 44,
+    borderColor: LOGIN_PALETTE.inputBorder,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    height: 48,
   },
   selectText: {
     flex: 1,
     fontFamily: FONTS.regular,
-    fontSize: 14,
-    color: COLORS.ink,
+    fontSize: 14.5,
+    color: LOGIN_PALETTE.inkDark,
+  },
+  selectPlaceholder: {
+    color: LOGIN_PALETTE.placeholder,
   },
   deptRow: {
     flexDirection: "row",
@@ -909,25 +1143,5 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
     gap: SPACING.sm,
     marginTop: 4,
-  },
-  bottomLinks: {
-    flexDirection: "row",
-    justifyContent: "center",
-    alignItems: "center",
-    gap: 10,
-    paddingBottom: SPACING.md,
-  },
-  subtleAction: {
-    fontFamily: FONTS.medium,
-    fontSize: 12,
-    color: COLORS.inkMuted,
-  },
-  dot: {
-    color: COLORS.inkSubtle,
-  },
-  serverBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
   },
 });

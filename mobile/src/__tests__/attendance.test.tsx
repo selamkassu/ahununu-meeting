@@ -43,6 +43,10 @@ jest.mock("../api/actionItems.api", () => ({
   actionItemsApi: { updateStatus: jest.fn() },
 }));
 
+jest.mock("../components/meetings/RichTextEditor", () => ({
+  RichTextEditor: () => null,
+}));
+
 jest.mock("../components/meetings/RichTextEditorModal", () => ({
   RichTextEditorModal: () => null,
 }));
