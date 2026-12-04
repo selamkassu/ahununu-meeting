@@ -111,8 +111,8 @@ function GoogleOAuthBridge({
 }) {
   const [request, response, promptAsync] = Google.useIdTokenAuthRequest({
     webClientId: webClientId || undefined,
-    androidClientId: androidClientId || webClientId || undefined,
-    iosClientId: iosClientId || webClientId || undefined,
+    androidClientId: androidClientId || undefined,
+    iosClientId: iosClientId || undefined,
   });
 
   useEffect(() => {
@@ -186,11 +186,15 @@ export function GoogleAuthButton({
   const androidClientId = (process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || "").trim();
   const iosClientId = (process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || "").trim();
 
-  const hasValidClient = Boolean(
-    (isGoogleConfigured && webClientId && webClientId.length > 10 && !webClientId.includes("your-google")) ||
-      androidClientId ||
-      iosClientId
-  );
+  const isConfiguredClientId = (id: string) =>
+    Boolean(id && id.length > 10 && !id.includes("your-google"));
+
+  const hasValidClient =
+    Platform.OS === "android"
+      ? isConfiguredClientId(androidClientId)
+      : Platform.OS === "ios"
+      ? isConfiguredClientId(iosClientId)
+      : Boolean((isGoogleConfigured || Boolean(process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID)) && isConfiguredClientId(webClientId));
   const cryptoAvailable = isOAuthCryptoAvailable();
   const canUseLiveOAuth = hasValidClient && cryptoAvailable;
 
@@ -307,11 +311,15 @@ export function GoogleAuthButton({
             <Text style={styles.infoTitle}>
               {!cryptoAvailable
                 ? "Secure Origin Required for Web OAuth"
+                : Platform.OS === "android"
+                ? "Android Google Client ID Not Configured"
                 : "Google Client ID Not Configured"}
             </Text>
             <Text style={styles.infoBody}>
               {!cryptoAvailable
                 ? "Browsers restrict WebCrypto (needed for PKCE OAuth) on non-localhost HTTP addresses. Open http://localhost:8081 or use developer testing below."
+                : Platform.OS === "android"
+                ? "Set EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID in .env and eas.json (with custom URI scheme enabled in Google Cloud Console) to enable Google sign-in on Android."
                 : "Add EXPO_PUBLIC_GOOGLE_CLIENT_ID (or backend GOOGLE_CLIENT_ID) to enable live Google OAuth sign-in."}
             </Text>
           </View>

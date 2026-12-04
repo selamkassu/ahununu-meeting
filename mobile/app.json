@@ -3,7 +3,10 @@
     "name": "Ahununu Meeting Portal",
     "slug": "ahununu-meeting-portal",
     "version": "1.0.0",
-    "scheme": "ahununu",
+    "scheme": [
+      "ahununu",
+      "com.ahununulogistics.meetingportal"
+    ],
     "orientation": "portrait",
     "icon": "./assets/logo.png",
     "userInterfaceStyle": "light",
@@ -54,6 +57,16 @@
         "expo-notifications",
         {
           "color": "#0B7A6B"
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableProguardInReleaseBuilds": true,
+            "enableShrinkResourcesInReleaseBuilds": true,
+            "buildArchs": ["arm64-v8a"]
+          }
         }
       ]
     ],

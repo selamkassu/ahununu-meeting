@@ -33,6 +33,21 @@ export function safeUser(user: any) {
   };
 }
 
+function getAllowedGoogleClientIds(): string[] {
+  const raw = [
+    process.env.GOOGLE_CLIENT_ID,
+    process.env.GOOGLE_ANDROID_CLIENT_ID,
+    process.env.GOOGLE_IOS_CLIENT_ID,
+  ]
+    .filter(Boolean)
+    .join(",");
+
+  return raw
+    .split(",")
+    .map((id) => id.trim())
+    .filter((id) => id.length > 5 && !id.includes("your-google"));
+}
+
 /** Helper to verify Google ID token / credential */
 export async function verifyGoogleCredential(credential: string): Promise<{
   sub: string;
@@ -41,15 +56,15 @@ export async function verifyGoogleCredential(credential: string): Promise<{
   picture?: string;
   email_verified?: boolean;
 }> {
-  const configuredClientId = process.env.GOOGLE_CLIENT_ID?.trim();
+  const allowedClientIds = getAllowedGoogleClientIds();
 
-  // 1. If GOOGLE_CLIENT_ID is set in env, use official OAuth2Client
-  if (configuredClientId) {
+  // 1. If Google Client ID(s) are set in env, use official OAuth2Client
+  if (allowedClientIds.length > 0) {
     try {
-      const client = new OAuth2Client(configuredClientId);
+      const client = new OAuth2Client(allowedClientIds[0]);
       const ticket = await client.verifyIdToken({
         idToken: credential,
-        audience: configuredClientId,
+        audience: allowedClientIds,
       });
       const payload = ticket.getPayload();
       if (payload && payload.email) {
@@ -71,7 +86,10 @@ export async function verifyGoogleCredential(credential: string): Promise<{
     const res = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(credential)}`);
     if (res.ok) {
       const data: any = await res.json();
-      if (data && data.email) {
+      const audienceValid =
+        allowedClientIds.length === 0 ||
+        (typeof data?.aud === "string" && allowedClientIds.includes(data.aud));
+      if (data && data.email && audienceValid) {
         return {
           sub: data.sub || data.user_id,
           email: data.email,

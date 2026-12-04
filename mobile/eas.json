@@ -15,7 +15,8 @@
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://ahununu-meeting.onrender.com/api",
-        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "639112897051-6i4tb1rbv4p7csgv01k571h7g0gcac1r.apps.googleusercontent.com"
+        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "639112897051-6i4tb1rbv4p7csgv01k571h7g0gcac1r.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "67950548812-nps09gc647v5rkqpojrolfujef2e3odh.apps.googleusercontent.com"
       }
     },
     "production": {
@@ -25,7 +26,8 @@
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://ahununu-meeting.onrender.com/api",
-        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "639112897051-6i4tb1rbv4p7csgv01k571h7g0gcac1r.apps.googleusercontent.com"
+        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "639112897051-6i4tb1rbv4p7csgv01k571h7g0gcac1r.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "67950548812-nps09gc647v5rkqpojrolfujef2e3odh.apps.googleusercontent.com"
       }
     }
   },
